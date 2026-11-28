@@ -139,6 +139,25 @@ class AutostartDialog(Gtk.Dialog):
         icon_button(refresh_btn, "view-refresh-symbolic", t(language, "applications_refresh"))
         refresh_btn.connect("clicked", lambda _b: self._reload())
         toolbar.pack_end(refresh_btn, False, False, 0)
+
+        import shutil
+        import subprocess
+
+        studio_bin = shutil.which("zorin-icon-settings")
+        if studio_bin:
+            studio_btn = Gtk.Button(label="Desktop Studio")
+            studio_btn.set_tooltip_text("Zorin Desktop Studio — Startup Manager")
+            studio_btn.connect(
+                "clicked",
+                lambda _b: subprocess.Popen(
+                    [studio_bin, "--page", "startup"],
+                    start_new_session=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                ),
+            )
+            toolbar.pack_end(studio_btn, False, False, 0)
+
         content.pack_start(toolbar, False, False, 0)
 
         self.notebook = Gtk.Notebook()
