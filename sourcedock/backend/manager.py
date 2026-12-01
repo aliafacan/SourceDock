@@ -59,7 +59,7 @@ from sourcedock.backend.flatpak import FlatpakProvider
 from sourcedock.backend.snap import SnapProvider
 from sourcedock.backend.firmware import FirmwareProvider
 from sourcedock.backend.appimage import AppImageProvider
-from sourcedock.backend.portable import PortableProvider, repair_electron_launcher
+from sourcedock.backend.portable import PortableProvider, repair_portable_launcher
 
 
 def _apt_command(*args: str) -> list[str]:
@@ -241,7 +241,7 @@ class ApplicationRegistry:
                 and fingerprint == getattr(self, "_persisted_inventory_fingerprint", None)):
             for application in persisted.applications:
                 if application.source == SOURCE_PORTABLE:
-                    repair_electron_launcher(application)
+                    repair_portable_launcher(application)
             self.last_provider_metrics = {"startup_cache": True}
             on_snapshot(persisted, True)
             return persisted
@@ -619,7 +619,7 @@ class ApplicationRegistry:
             self.runner.spawn([application.install_path])
             return
         if application.source == SOURCE_PORTABLE:
-            repair_electron_launcher(application)
+            repair_portable_launcher(application)
             if application.desktop_file and os.path.isfile(application.desktop_file) and self.runner.command_exists("gio"):
                 self.runner.spawn(["gio", "launch", application.desktop_file], desktop_file=application.desktop_file)
                 return

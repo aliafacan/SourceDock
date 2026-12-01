@@ -2,6 +2,7 @@
 """Aşama 4 (Yeni Paket Formatları) birim ve entegrasyon testleri."""
 
 import glob
+import json
 import os
 from pathlib import Path
 import stat
@@ -87,6 +88,133 @@ class TestFlatpakrefInspection(unittest.TestCase):
 
 
 class TestArchiveInstallationAndPortableProvider(unittest.TestCase):
+    def test_archive_prefers_desktop_entry_for_the_main_executable_and_its_icon(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"XDG_DATA_HOME": directory}):
+            root = Path(directory)
+            package = root / "Reader.zip"
+            with zipfile.ZipFile(package, "w") as archive:
+                archive.writestr("reader", "#!/bin/sh\nexit 0\n")
+                archive.writestr("a-helper.desktop", "[Desktop Entry]\nName=Helper\nExec=helper\n")
+                archive.writestr(
+                    "share/applications/org.example.Reader.desktop",
+                    "[Desktop Entry]\nName=Reader\nExec=/opt/example/reader %U\nIcon=reader-mark\n",
+                )
+                archive.writestr("share/icons/reader-mark.svg", b"declared icon")
+                archive.writestr("reader.png", b"wrong icon" * 100)
+
+            runner = CommandRunner()
+            install_local_archive(runner, str(package), extract_dir=str(root / "apps"))
+            app = PortableProvider(runner).list_applications()[0]
+            self.assertEqual(app.name, "Reader")
+            self.assertEqual(Path(app.icon).read_bytes(), b"declared icon")
+            shortcut = Path(app.desktop_file).read_text()
+            self.assertIn("StartupWMClass=org.example.Reader", shortcut)
+            self.assertIn(f'Exec="{app.executable}" %U', shortcut)
+
+    def test_gecko_archive_repairs_old_generated_window_identity_and_missing_icon(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"XDG_DATA_HOME": directory}):
+            root = Path(directory)
+            package = root / "Browser.zip"
+            with zipfile.ZipFile(package, "w") as archive:
+                archive.writestr("browser", "#!/bin/sh\nexit 0\n")
+                archive.writestr("app/application.ini", "[App]\nName=Browser\nRemotingName=ReaderSuite\n[Gecko]\n")
+                archive.writestr("icons/logo.png", b"browser icon")
+
+            runner = CommandRunner()
+            install_local_archive(runner, str(package), extract_dir=str(root / "apps"))
+            provider = PortableProvider(runner)
+            app = provider.list_applications()[0]
+            shortcut = Path(app.desktop_file)
+            original = shortcut.read_text()
+            self.assertIn("StartupWMClass=ReaderSuite", original)
+            Path(app.icon).unlink()
+            shortcut.write_text(original.replace("StartupWMClass=ReaderSuite", "StartupWMClass=browser"))
+
+            repaired = provider.list_applications()[0]
+            self.assertEqual(shortcut.read_text(), original)
+            self.assertEqual(Path(repaired.icon).read_bytes(), b"browser icon")
+
+    def test_zotero_launcher_uses_case_sensitive_window_identity(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"XDG_DATA_HOME": directory}):
+            root = Path(directory)
+            package = root / "Zotero-10.0.8.zip"
+            with zipfile.ZipFile(package, "w") as archive:
+                archive.writestr("Zotero_linux-x86_64/zotero", "#!/bin/sh\nexit 0\n")
+                archive.writestr("Zotero_linux-x86_64/icons/icon128.png", b"fixture")
+
+            runner = CommandRunner()
+            install_local_archive(runner, str(package), extract_dir=str(root / "apps"))
+            provider = PortableProvider(runner)
+            app = provider.list_applications()[0]
+            shortcut = Path(app.desktop_file)
+            original = shortcut.read_text()
+            self.assertIn("StartupWMClass=Zotero", original)
+
+            shortcut.write_text(original.replace("StartupWMClass=Zotero", "StartupWMClass=zotero"))
+            provider.list_applications()
+            self.assertEqual(shortcut.read_text(), original)
+
+    @staticmethod
+    def _write_asar(path: Path, members: dict[str, bytes]) -> None:
+        import struct
+
+        files = {}
+        offset = 0
+        payload = bytearray()
+        for name, data in members.items():
+            files[name] = {"size": len(data), "offset": str(offset)}
+            payload.extend(data)
+            offset += len(data)
+        header = json.dumps({"files": files}, separators=(",", ":")).encode("utf-8")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(
+            struct.pack("<4I", 4, len(header) + 8, len(header) + 4, len(header))
+            + header
+            + payload
+        )
+
+    def test_packaged_electron_archive_extracts_asar_metadata_and_icon(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"XDG_DATA_HOME": directory}):
+            root = Path(directory)
+            archive_root = root / "payload" / "Antigravity-x64"
+            executable = archive_root / "antigravity"
+            executable.parent.mkdir(parents=True)
+            executable.write_text("#!/bin/sh\nexit 0\n")
+            executable.chmod(0o755)
+            self._write_asar(
+                archive_root / "resources/app.asar",
+                {
+                    "package.json": json.dumps(
+                        {"name": "antigravity", "productName": "Antigravity", "version": "2.36.0"}
+                    ).encode(),
+                    "icon.png": b"\x89PNG\r\n\x1a\nlauncher-artwork",
+                },
+            )
+            package = root / "Antigravity.tar.gz"
+            with tarfile.open(package, "w:gz") as tar:
+                tar.add(root / "payload", arcname="Antigravity")
+
+            install_local_archive(CommandRunner(), str(package), extract_dir=str(root / "apps"))
+            app = PortableProvider(CommandRunner()).list_applications()[0]
+            self.assertEqual(app.name, "Antigravity")
+            self.assertEqual(app.version, "2.36.0")
+            self.assertEqual(Path(app.icon).read_bytes(), b"\x89PNG\r\n\x1a\nlauncher-artwork")
+            desktop = Path(app.desktop_file).read_text()
+            self.assertIn(" --class=sourcedock-portable-antigravity %U", desktop)
+            self.assertIn("StartupWMClass=antigravity", desktop)
+            shortcut = Path(app.desktop_file)
+            shortcut.write_text(desktop.replace("StartupWMClass=antigravity", "StartupWMClass=Antigravity"))
+            PortableProvider(CommandRunner()).list_applications()
+            self.assertIn("StartupWMClass=antigravity", shortcut.read_text())
+
     def test_electron_archive_uses_product_artwork_and_window_identity(self):
         import json
         from unittest.mock import patch
@@ -110,17 +238,17 @@ class TestArchiveInstallationAndPortableProvider(unittest.TestCase):
             self.assertIn("StartupWMClass=Antigravity IDE", desktop)
             self.assertIn(" --class=sourcedock-portable-antigravity_ide %U", desktop)
             self.assertIn(f"Icon={app.icon}", desktop)
-            from sourcedock.backend.portable import repair_electron_launcher
+            from sourcedock.backend.portable import repair_portable_launcher
             shortcut = Path(app.desktop_file)
             shortcut.write_text(desktop.replace(" --class=sourcedock-portable-antigravity_ide", "")
                                 .replace("StartupWMClass=Antigravity IDE", "StartupWMClass=Antigravity-ide"))
-            self.assertTrue(repair_electron_launcher(app))
+            self.assertTrue(repair_portable_launcher(app))
             self.assertIn(" --class=sourcedock-portable-antigravity_ide %U", shortcut.read_text())
             self.assertIn("StartupWMClass=Antigravity IDE", shortcut.read_text())
-            self.assertFalse(repair_electron_launcher(app))
+            self.assertFalse(repair_portable_launcher(app))
             unmanaged = shortcut.read_text().replace("X-SourceDock-Managed=true", "X-SourceDock-Managed=false")
             shortcut.write_text(unmanaged)
-            self.assertFalse(repair_electron_launcher(app))
+            self.assertFalse(repair_portable_launcher(app))
             self.assertEqual(shortcut.read_text(), unmanaged)
 
     def test_icon_copy_failure_uses_final_path_instead_of_staging(self):

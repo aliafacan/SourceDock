@@ -594,7 +594,7 @@
   "settings_show_technical_packages": "Show technical packages in search results",
   "settings_show_technical_packages_desc": "Include documentation, development and language packages in searches, and technical sources and runtimes in the application list. Exact package name searches work regardless of this setting.",
   "settings_snap_auto_refresh_active_status": "Status: Snap auto-updates are active on system",
-  "settings_snap_auto_refresh_desc": "By default, snapd automatically refreshes Snap apps in the background. Changing this requires administrator authentication.",
+  "settings_snap_auto_refresh_desc": "This pauses automatic background refreshes. Manual refresh requests can still update Snap apps. Changing this requires administrator authentication.",
   "settings_snap_auto_refresh_pause": "Pause Snap background auto-updates (snapd)",
   "settings_snap_auto_refresh_paused_status": "Status: Snap auto-updates are paused",
   "settings_snap_auto_refresh_unavailable": "Snap is not installed on this system.",

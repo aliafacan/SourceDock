@@ -594,7 +594,7 @@
   "settings_show_technical_packages": "Technische Pakete in Suchergebnissen anzeigen",
   "settings_show_technical_packages_desc": "Dokumentations-, Entwicklungs- und Sprachpakete in der Suche sowie technische Quellen und Laufzeitumgebungen in der Anwendungsliste anzeigen. Die Suche nach dem exakten Paketnamen ist immer möglich.",
   "settings_snap_auto_refresh_active_status": "Status: Automatische Snap-Updates sind auf dem System aktiv",
-  "settings_snap_auto_refresh_desc": "Standardmäßig aktualisiert snapd Snap-Apps automatisch im Hintergrund. Zum Ändern ist ein Administratorpasswort erforderlich.",
+  "settings_snap_auto_refresh_desc": "Diese Einstellung pausiert automatische Aktualisierungen im Hintergrund. Manuell gestartete Aktualisierungen können Snap-Apps weiterhin aktualisieren. Zum Ändern ist ein Administratorpasswort erforderlich.",
   "settings_snap_auto_refresh_pause": "Automatische Snap-Hintergrundupdates pausieren (snapd)",
   "settings_snap_auto_refresh_paused_status": "Status: Automatische Snap-Updates sind pausiert",
   "settings_snap_auto_refresh_unavailable": "Snap ist auf diesem System nicht installiert.",

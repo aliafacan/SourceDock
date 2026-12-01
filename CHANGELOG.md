@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.1 - 2026-12-01
+
+- Match portable archives to the bundled desktop entry for their executable and prefer the declared launcher icon.
+- Detect window identities for packaged Electron and Gecko applications, including Antigravity and Zotero.
+- Repair launcher identities and missing icons for existing SourceDock-managed portable installations when package metadata is available.
+- Fill missing APT installation dates from installer package records, preserving recorded update and reinstall dates.
+- Clarify that the Snap auto-refresh hold applies to background updates and manual refreshes remain available.
+
 ## 2.0.0 - 2026-11-26
 
 ### Update policy, system maintenance, autostart & windowing
