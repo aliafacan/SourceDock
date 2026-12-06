@@ -606,7 +606,7 @@
   "settings_show_technical_packages": "Afficher les paquets techniques dans les résultats de recherche",
   "settings_show_technical_packages_desc": "Inclure les paquets de documentation, de développement et de langues dans les recherches, et les sources techniques et environnements d’exécution dans la liste des applications. La recherche par nom exact reste toujours disponible.",
   "settings_snap_auto_refresh_active_status": "État : Mises à jour automatiques Snap actives sur le système",
-  "settings_snap_auto_refresh_desc": "Par défaut, snapd met à jour les applications Snap en arrière-plan. Un mot de passe administrateur est requis.",
+  "settings_snap_auto_refresh_desc": "Ce réglage suspend les mises à jour automatiques en arrière-plan. Les mises à jour manuelles des applications Snap restent possibles. Toute modification nécessite un mot de passe administrateur.",
   "settings_snap_auto_refresh_pause": "Suspendre les mises à jour automatiques Snap (snapd)",
   "settings_snap_auto_refresh_paused_status": "État : Mises à jour automatiques Snap suspendues",
   "settings_snap_auto_refresh_unavailable": "Snap n’est pas installé sur ce système.",

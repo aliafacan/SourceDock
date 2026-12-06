@@ -30,6 +30,14 @@ from sourcedock.backend.scanner import (
     _first_category,
 )
 
+_INSTALLER_LOG_DIR = Path("/var/log/installer")
+
+
+def _record_installer_package(packages: dict[str, dict[str, str]], fields: dict[str, str]) -> None:
+    name, architecture, version = (fields.get(field) for field in ("Package", "Architecture", "Version"))
+    if name and architecture and version and fields.get("Status", "").split()[-2:] == ["ok", "installed"]:
+        packages.setdefault(name, {})[architecture] = version
+
 
 def _safe_int(value: str) -> int | None:
     try:
@@ -221,7 +229,7 @@ class AptProvider(BaseNativeProvider):
         # are required by the installed-applications view even during its
         # initial scan, which intentionally skips the slower update query.
         try:
-            installed_dates, last_updated_dates = self._collect_package_dates(packages)
+            installed_dates, last_updated_dates = self._collect_package_dates(packages, package_meta)
         except (BackendError, OSError):
             installed_dates, last_updated_dates = {}, {}
         listed_packages: set[str] = set()
@@ -318,13 +326,34 @@ class AptProvider(BaseNativeProvider):
         return set(self._upgradable_packages_with_versions())
 
     def _get_system_install_date(self) -> str:
-        for p in ("/var/log/installer/media-info", "/var/log/installer"):
-            if os.path.exists(p):
-                try:
-                    return datetime.fromtimestamp(os.path.getmtime(p)).strftime("%Y-%m-%d")
-                except OSError:
-                    pass
+        for name in ("media-info", "initial-status.gz", "initial-status"):
+            try:
+                return datetime.fromtimestamp((_INSTALLER_LOG_DIR / name).stat().st_mtime).strftime("%Y-%m-%d")
+            except OSError:
+                continue
         return ""
+
+    def _installer_package_versions(self) -> dict[str, dict[str, str]]:
+        """Read the installer snapshot of packages present at system setup."""
+        for name in ("initial-status.gz", "initial-status"):
+            path = _INSTALLER_LOG_DIR / name
+            opener = gzip.open if path.suffix == ".gz" else open
+            packages: dict[str, dict[str, str]] = {}
+            fields: dict[str, str] = {}
+            try:
+                with opener(path, "rt", encoding="utf-8", errors="replace") as snapshot:
+                    for line in snapshot:
+                        if not line.strip():
+                            _record_installer_package(packages, fields)
+                            fields.clear()
+                        elif line.startswith(("Package:", "Architecture:", "Version:", "Status:")):
+                            key, _, value = line.partition(":")
+                            fields[key] = value.strip()
+                _record_installer_package(packages, fields)
+                return packages
+            except (EOFError, OSError):
+                continue
+        return {}
 
     def _parse_dpkg_history(self) -> tuple[dict[str, str], dict[str, str]]:
         log_files = glob.glob("/var/log/dpkg.log*")
@@ -389,7 +418,9 @@ class AptProvider(BaseNativeProvider):
                 continue
         return _parse_apt_history_lines(all_lines)
 
-    def _collect_package_dates(self, packages: list[str]) -> tuple[dict[str, str], dict[str, str]]:
+    def _collect_package_dates(
+        self, packages: list[str], package_meta: dict[str, tuple[str, int | None]] | None = None,
+    ) -> tuple[dict[str, str], dict[str, str]]:
         if not packages:
             return {}, {}
 
@@ -408,19 +439,25 @@ class AptProvider(BaseNativeProvider):
             return matches[0] if len(matches) == 1 else ""
 
         for pkg in packages:
-            # Only dpkg actions are verified evidence. Both .list and desktop
-            # mtimes are rewritten by upgrades and therefore cannot establish
-            # the start of the current installation instance.
-            # Packages shipped in the base image commonly predate retained
-            # dpkg/apt logs. The installer record is the only shared evidence
-            # available for that initial system set; never use it for a
-            # package that has its own verified installation history.
-            installed_dates[pkg] = (
-                history_value(dpkg_installed, pkg)
-                or history_value(apt_installed, pkg)
-                or system_install_date
-            )
+            installed_dates[pkg] = history_value(dpkg_installed, pkg) or history_value(apt_installed, pkg)
             last_updated_dates[pkg] = history_value(dpkg_last, pkg) or history_value(apt_last, pkg)
+
+        undated = [pkg for pkg in packages if not installed_dates[pkg]]
+        if undated:
+            system_date = self._get_system_install_date()
+            initial_versions = self._installer_package_versions() if system_date else {}
+            for pkg in undated:
+                base, _, architecture = pkg.partition(":")
+                versions = initial_versions.get(base, {})
+                initial_version = versions.get(architecture) or versions.get("all")
+                if not architecture and len(versions) == 1:
+                    initial_version = next(iter(versions.values()))
+                if not initial_version:
+                    continue
+                installed_dates[pkg] = system_date
+                current_version = (package_meta or {}).get(pkg, ("", None))[0]
+                if not last_updated_dates[pkg] and current_version == initial_version:
+                    last_updated_dates[pkg] = system_date
 
         return installed_dates, last_updated_dates
 

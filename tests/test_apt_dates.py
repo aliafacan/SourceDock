@@ -16,6 +16,35 @@ from sourcedock.backend.apt import (
 
 
 class TestAptInstallationDates(unittest.TestCase):
+    def test_installer_snapshot_fills_dates_for_original_packages_only(self):
+        provider = AptProvider(MagicMock(), MagicMock())
+        provider._parse_dpkg_history = MagicMock(return_value=(
+            {"reinstalled:amd64": "2026-06-01"},
+            {"reinstalled:amd64": "2026-06-02", "upgraded:amd64": "2026-05-01"},
+        ))
+        provider._parse_apt_history = MagicMock(return_value=({}, {}))
+        provider._get_system_install_date = MagicMock(return_value="2026-04-06")
+        packages = ["unchanged", "upgraded:amd64", "reinstalled:amd64", "unknown", "unchanged:i386", "changed"]
+        metadata = dict.fromkeys(packages, ("1.0", None))
+        metadata["changed"] = ("2.0", None)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with gzip.open(root / "initial-status.gz", "wt", encoding="utf-8") as snapshot:
+                for name in ("unchanged", "upgraded", "reinstalled", "changed"):
+                    snapshot.write(f"Package: {name}\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1.0\n\n")
+                snapshot.write("Package: unknown\nStatus: deinstall ok config-files\nArchitecture: amd64\nVersion: 1.0\n")
+            with patch("sourcedock.backend.apt._INSTALLER_LOG_DIR", root):
+                installed, updated = provider._collect_package_dates(packages, metadata)
+
+        self.assertEqual(installed, {
+            "unchanged": "2026-04-06", "upgraded:amd64": "2026-04-06", "reinstalled:amd64": "2026-06-01",
+            "unknown": "", "unchanged:i386": "", "changed": "2026-04-06",
+        })
+        self.assertEqual(updated, {
+            "unchanged": "2026-04-06", "upgraded:amd64": "2026-05-01", "reinstalled:amd64": "2026-06-02",
+            "unknown": "", "unchanged:i386": "", "changed": "",
+        })
+
     def test_apt_history_fills_missing_dpkg_install_dates(self):
         installed, updated = _parse_apt_history_lines([
             "Start-Date: 2026-04-06  10:00:00\n",

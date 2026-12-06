@@ -606,7 +606,7 @@
   "settings_show_technical_packages": "Teknik paketleri arama sonuçlarında göster",
   "settings_show_technical_packages_desc": "Aramada dokümantasyon, geliştirme ve dil paketlerini; uygulama listesinde teknik kaynak ve çalışma zamanı öğelerini de gösterir. Tam paket adı aramaları bu ayardan bağımsızdır.",
   "settings_snap_auto_refresh_active_status": "Durum: Otomatik Snap güncellemeleri sistemde aktif",
-  "settings_snap_auto_refresh_desc": "snapd servisi varsayılan olarak Snap uygulamalarını arka planda otomatik günceller. Değiştirmek için yönetici parolası gerekir.",
+  "settings_snap_auto_refresh_desc": "Bu ayar arka plandaki otomatik güncellemeleri duraklatır. Elle başlatılan güncellemeler Snap uygulamalarını güncelleyebilir. Ayarı değiştirmek için yönetici parolası gerekir.",
   "settings_snap_auto_refresh_pause": "Snap arka plan otomatik güncellemelerini duraklat (snapd)",
   "settings_snap_auto_refresh_paused_status": "Durum: Otomatik Snap güncellemeleri duraklatıldı",
   "settings_snap_auto_refresh_unavailable": "Snap bu sistemde kurulu değil.",
