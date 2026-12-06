@@ -52,7 +52,7 @@ def _table_rows(output: Any) -> list[dict[str, str]]:
         values = [line[start:(starts[i + 1] if i + 1 < len(starts) else len(line))].strip()
                   for i, start in enumerate(starts)]
         if len(values) == len(names) and values[0]:
-            rows.append(dict(zip(names, values)))
+            rows.append(dict(zip(names, values, strict=False)))
     return rows
 
 
