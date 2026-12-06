@@ -868,6 +868,12 @@ class CommandRunner:
         """Yönetici parolasını ayarlar."""
         self._sudo_password = password
 
+    def emit_output(self, line: str) -> None:
+        """Publish a structured provider event to the active operation log."""
+        callback = self._resolve_output_callback()
+        if callback:
+            callback(line)
+
     def clear_sudo_password(self) -> None:
         """Hafızadaki yönetici parolasını temizler."""
         self._sudo_password = None

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.0 - 2026-12-06
+
+### Updates and inventory
+
+- Added application-level live rows to bulk update progress, preserving explicit provider/group evidence for APT transactions and package events for Flatpak and Snap.
+- Added per-application and complete operation details, plus inventory-aware retry for failed updates that remain available.
+- Persisted installed-table column widths by stable, language-independent column IDs with a reset action.
+- Read Snap installation and refresh dates from the local snapd change journal; unknown dates remain unknown instead of being inferred from filesystem timestamps.
+- Offered a review dialog for invalid user-level menu shortcuts after successful removal, moving only explicitly selected entries to Trash.
+
 ## 2.0.0 - 2026-11-26
 
 ### Update policy, system maintenance, autostart & windowing

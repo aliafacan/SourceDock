@@ -71,7 +71,7 @@ class TestDateDisplayContracts149(unittest.TestCase):
             app = UnifiedApplication(
                 "apt:demo", "Demo", SOURCE_APT, desktop_file=str(desktop), package_name="demo"
             )
-            self.assertEqual(view._get_app_date_fallback(app), ("Unknown", "Unknown"))
+            self.assertEqual(view._get_app_date_fallback(app), ("—", "—"))
 
     def test_known_install_date_survives_desktop_file_update(self):
         view = InstalledViewMixin()

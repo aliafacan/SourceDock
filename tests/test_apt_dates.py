@@ -89,6 +89,17 @@ class TestAptInstallationDates(unittest.TestCase):
         self.assertEqual(installed["demo"], "2026-03-01")
         self.assertEqual(updated["demo"], "2026-03-12")
 
+    def test_system_install_date_fills_base_packages_without_history(self):
+        provider = AptProvider(MagicMock(), MagicMock())
+        provider._parse_dpkg_history = MagicMock(return_value=({}, {}))
+        provider._parse_apt_history = MagicMock(return_value=({}, {}))
+        provider._get_system_install_date = MagicMock(return_value="2025-09-14")
+
+        installed, updated = provider._collect_package_dates(["zorin-base"])
+
+        self.assertEqual(installed["zorin-base"], "2025-09-14")
+        self.assertEqual(updated["zorin-base"], "")
+
     def test_multiple_upgrades_never_replace_installation_date(self):
         installed, updated = _parse_dpkg_history_lines([
             "2026-01-01 10:00:00 install demo:amd64 <none> 1.0",
@@ -144,6 +155,7 @@ class TestAptInstallationDates(unittest.TestCase):
     def test_list_mtime_is_never_used_when_history_is_missing(self):
         provider = AptProvider(MagicMock(), MagicMock())
         provider._parse_dpkg_history = MagicMock(return_value=({}, {"demo": "2026-03-12"}))
+        provider._get_system_install_date = MagicMock(return_value="")
         installed, updated = provider._collect_package_dates(["demo"])
         self.assertEqual(installed["demo"], "")
         self.assertEqual(updated["demo"], "2026-03-12")

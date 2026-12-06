@@ -4,6 +4,8 @@
 import os
 import sys
 
+from sourcedock.platform_services import create_application_registry, is_elevated
+
 # VS Code / Snap ortamlarından çalıştırıldığında snap kütüphanelerinin sızmasını önleme
 if not os.environ.get("_SOURCEDOCK_CLEAN_ENV"):
     _clean_env = dict(os.environ)
@@ -109,10 +111,9 @@ def main() -> None:
         )
         return
     if "--export-inventory" in sys.argv:
-        from sourcedock.backend.manager import ApplicationRegistry
         from sourcedock.core.app_lists import export_applications
 
-        registry = ApplicationRegistry()
+        registry = create_application_registry()
         snap = registry.load_applications(include_updates=False)
         print(export_applications(snap.applications, registry.distro))
         return
@@ -126,13 +127,14 @@ def main() -> None:
         parser.add_argument("--details", metavar="DESKTOP_ID", help="Show installed application details")
         parser.add_argument("--uninstall", metavar="DESKTOP_ID", help="Confirm application removal")
         parser.add_argument("--updates", action="store_true", help="Open the updates center")
+        parser.add_argument("--demo-updates", action="store_true", help="Show safe synthetic updates for UI review")
         parser.add_argument("--export-inventory", action="store_true", help="Export schema:1 application inventory JSON")
         parser.add_argument("--restore-app-list", metavar="FILE", help="Preview restoring an application list JSON")
         parser.add_argument("--integration-capabilities", action="store_true", help="Print integration capabilities JSON")
         parser.add_argument("--version", action="store_true", help="Print version")
         parser.print_help()
         return
-    if os.geteuid() == 0:
+    if is_elevated():
         print(
             "Run SourceDock from your normal user session. Administrator access is requested for package operations.",
             file=sys.stderr,
@@ -157,13 +159,12 @@ def main() -> None:
     # Uygulama Ayrıntıları (App Details)
     if "--details" in sys.argv:
         from gi.repository import Gdk
-        from sourcedock.backend.manager import ApplicationRegistry
         from sourcedock.ui.components.app_details_dialog import InstalledAppDetailsDialog
         from sourcedock.core.models import UnifiedApplication
 
         prefs = prefs_store.load()
         lang = prefs.language
-        registry = ApplicationRegistry()
+        registry = create_application_registry()
 
         try:
             is_dark = resolve_theme(prefs.theme) == "dark"
@@ -230,13 +231,12 @@ def main() -> None:
     # Uygulamayı Kaldır (Uninstall CLI/Action)
     if "--uninstall" in sys.argv:
         from gi.repository import Gdk
-        from sourcedock.backend.manager import ApplicationRegistry
         from sourcedock.core.models import UnifiedApplication
         from sourcedock.ui.components.app_details_dialog import InstalledAppDetailsDialog
 
         prefs = prefs_store.load()
         lang = prefs.language
-        registry = ApplicationRegistry()
+        registry = create_application_registry()
 
         try:
             screen = Gdk.Screen.get_default()
@@ -309,14 +309,13 @@ def main() -> None:
         # STANDALONE MINI-INSTALLER:
         # Büyük ana pencere açılmaz; sadece şık, hafif mini kurulum penceresi açılır!
         from gi.repository import Gdk
-        from sourcedock.backend.manager import ApplicationRegistry
         from sourcedock.ui.components.package_installer_dialog import PackageInstallerDialog
         from sourcedock.i18n import t
 
         target_file = target_files[0]
         prefs = prefs_store.load()
         lang = prefs.language
-        registry = ApplicationRegistry()
+        registry = create_application_registry()
 
         # Tema ayarlarını ekrana uygula
         is_dark = resolve_theme(prefs.theme) == "dark"

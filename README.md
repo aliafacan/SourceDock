@@ -20,7 +20,12 @@
 
 SourceDock is a modern, modular, and distro-agnostic Linux desktop software management tool built with Python and GTK 3. It provides a unified interface for browsing, discovering, updating, and removing system packages, Flatpaks, Snaps, and local software packages without compromising desktop responsiveness or system security.
 
-## What’s new in 2.0.0
+## What’s new in 2.1.0
+
+- **Provider-backed bulk update tracking:** Each selected application remains visible with an explicit pending, running, completed, failed, or provider-group status.
+- **Persistent installed columns:** User-resized widths survive language changes and restarts, with a reset action.
+- **Trustworthy Snap dates and shortcut cleanup:** Local snapd change evidence drives dates, and stale user launchers are reviewed after removal.
+- **Per-application details and retry:** Select a bulk-update row to inspect its provider events, open the complete log when needed, and retry only failed applications that still have an update after inventory refresh.
 
 - **Multi-tabbed Settings & Per-Source Update Policy:** Configure independent update check schedules (*Never, On startup, Hourly, Daily, Weekly*) for Native (APT/DNF/Pacman/Zypper), Flatpak, and Snap, with instant auto-save and a toggle to pause/resume system-wide `snapd` background auto-updates.
 - **Unified Disk & Cache Cleanup:** Inspect and clean APT download caches, unused `autoremove` packages, old disabled Snap revisions, and unused Flatpak runtimes with per-item selection and reclaimable size estimates.
@@ -63,6 +68,10 @@ Build and install the current source with [build.sh](build.sh). It verifies the 
 ### Unified Updates Center (Dark Mode)
 ![Updates Center View](docs/screenshots/v2.0.0/updates-dark.png)
 
+### Bulk Update Progress (Light and Dark Modes)
+![Bulk update progress in light mode](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-light.png)
+![Bulk update progress in dark mode](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-dark.png)
+
 ### Application source switching
 
 ![Application source switching](docs/screenshots/v1.4.10/source-switch-dark-en.png)
@@ -104,14 +113,14 @@ Captured from SourceDock 1.4.10 with read-only host metadata; no package operati
 
 SourceDock is distributed as a standard Debian package (`.deb`) for Debian-based distributions (Zorin OS, Ubuntu, Debian, Linux Mint, etc.).
 
-1. Download the matching `.deb` package and SHA-256 checksum from the [SourceDock 2.0.0 release](https://github.com/aliafacan/SourceDock/releases/tag/v2.0.0).
+1. Download the matching `.deb` package and SHA-256 checksum from the [SourceDock 2.1.0 release](https://github.com/aliafacan/SourceDock/releases/tag/v2.1.0).
 2. Verify the package checksum:
    ```bash
-   sha256sum -c sourcedock_2.0.0_all.deb.sha256
+   sha256sum -c sourcedock_2.1.0_all.deb.sha256
    ```
 3. Install the package via APT:
    ```bash
-   sudo apt install ./sourcedock_2.0.0_all.deb
+   sudo apt install ./sourcedock_2.1.0_all.deb
    ```
 4. Launch SourceDock:
    ```bash

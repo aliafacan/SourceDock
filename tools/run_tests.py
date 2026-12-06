@@ -33,6 +33,7 @@ def main() -> int:
         tempfile.tempdir = directory
         for variable, name in (
             ("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"),
+            ("APPDATA", "roaming"), ("LOCALAPPDATA", "local"),
         ):
             path = root / name
             path.mkdir()

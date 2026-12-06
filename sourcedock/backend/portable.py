@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from configparser import ConfigParser, Error as ConfigError
+from dataclasses import replace
 from io import StringIO
 import json
 import os
@@ -26,8 +27,9 @@ USER_PORTABLE_APPS_ROOT = Path.home() / ".local" / "opt"
 LEGACY_PORTABLE_APPS_ROOT_NAME = "apps"
 
 
-def repair_electron_launcher(application):
-    """Match both Electron's startup class and its final product window class."""
+@serialized_resource("sourcedock-portable")
+def repair_portable_launcher(application):
+    """Update managed shortcuts to match the window identities of installed apps."""
     item = load_portable_registry().get(application.id)
     if not isinstance(item, dict) or item.get("desktop_file") != application.desktop_file:
         return False
@@ -38,7 +40,7 @@ def repair_electron_launcher(application):
         return False
     executable = Path(item.get("executable", ""))
     root = Path(item.get("install_path", ""))
-    if not executable.is_relative_to(root) or not (executable.parent / "resources/app/product.json").is_file():
+    if not executable.is_file() or not executable.resolve().is_relative_to(root.resolve()):
         return False
     try:
         validate_portable_path(root, item, application.id)
@@ -49,24 +51,66 @@ def repair_electron_launcher(application):
         entry = parser["Desktop Entry"]
         if entry.get("X-SourceDock-Managed") != "true":
             return False
-        from sourcedock.backend.local_packages import _read_electron_product
+        from sourcedock.backend.local_packages import (
+            _archive_window_class,
+            _find_archive_icon,
+            _find_bundled_desktop_entry,
+            _guess_wm_class,
+            _install_archive_icon,
+            _parse_desktop_entry,
+            _read_electron_product,
+        )
 
         product = _read_electron_product(executable)
-        if not product:
-            return False
-        entry["Exec"] = electron_desktop_exec(executable, desktop.stem)
+        bundled = _find_bundled_desktop_entry(root, executable)
+        bundled_values = _parse_desktop_entry(bundled)
+        registry_changed = False
         # Respect a bundled class; older generated classes need migration.
         old_class = entry.get("StartupWMClass", "")
         app_name = product.get("applicationName") or executable.stem
-        generated_classes = {desktop.stem, app_name, app_name[:1].upper() + app_name[1:], ""}
-        if old_class in generated_classes:
-            entry["StartupWMClass"] = product.get("nameShort") or app_name[:1].upper() + app_name[1:]
+        generated_classes = {"", _guess_wm_class(executable)}
+        if product:
+            entry["Exec"] = electron_desktop_exec(executable, desktop.stem)
+            generated_classes.update((desktop.stem, app_name, app_name[:1].upper() + app_name[1:]))
+        if product.get("windowClass"):
+            generated_classes.add(product.get("nameShort", ""))
+        if executable.name == "zotero":
+            generated_classes.add("zotero")
+        window_class = bundled_values.get("StartupWMClass") or product.get("windowClass") or product.get("nameShort")
+        if not window_class:
+            window_class = app_name[:1].upper() + app_name[1:] if product else _archive_window_class(executable, bundled)
+        if window_class and old_class in generated_classes:
+            entry["StartupWMClass"] = window_class
+        current_icon = item.get("icon", "")
+        if current_icon in {"", "package-x-generic", "application-x-executable"} or (
+            os.path.isabs(current_icon) and not Path(current_icon).is_file()
+        ):
+            slug = desktop.stem.removeprefix("sourcedock-portable-").removeprefix("voltapp-portable-")
+            candidate = _find_archive_icon(root, slug, bundled, bundled_values.get("Icon", ""))
+            repaired_icon = _install_archive_icon(candidate, slug, fallback_path=candidate)
+            if repaired_icon not in {"", "package-x-generic", "application-x-executable"}:
+                item["icon"] = repaired_icon
+                entry["Icon"] = repaired_icon
+                registry_changed = True
+        detected_name = product.get("nameShort", "")
+        detected_version = product.get("version", "")
+        if detected_name and not bundled_values.get("Name") and item.get("name") != detected_name:
+            item["name"] = detected_name
+            entry["Name"] = detected_name
+            registry_changed = True
+        if detected_version and item.get("version") != detected_version:
+            item["version"] = detected_version
+            registry_changed = True
         buffer = StringIO()
         parser.write(buffer, space_around_delimiters=False)
         updated = buffer.getvalue()
         if original != updated:
             desktop.write_text(updated, encoding="utf-8")
-            return True
+        if registry_changed:
+            registry = load_portable_registry()
+            registry[application.id] = item
+            save_portable_registry(registry)
+        return registry_changed or original != updated
     except (OSError, ValueError, KeyError, ConfigError, BackendError):
         return False
     return False
@@ -243,7 +287,6 @@ class PortableProvider:
     def list_applications(self) -> list[UnifiedApplication]:
         reg = load_portable_registry()
         apps: list[UnifiedApplication] = []
-        changed = False
 
         for app_id, item in list(reg.items()):
             if not isinstance(item, dict):
@@ -298,10 +341,15 @@ class PortableProvider:
                     last_updated=item.get("last_updated", ""),
                 )
             )
-            repair_electron_launcher(apps[-1])
-
-        if changed:
-            save_portable_registry(reg)
+            if repair_portable_launcher(apps[-1]):
+                updated = load_portable_registry().get(app_id, item)
+                apps[-1] = replace(
+                    apps[-1],
+                    name=updated.get("name", apps[-1].name),
+                    icon=updated.get("icon") or apps[-1].icon,
+                    version=updated.get("version", apps[-1].version),
+                    package_name=updated.get("name", apps[-1].package_name),
+                )
 
         return sorted(apps, key=lambda a: a.name.lower())
 

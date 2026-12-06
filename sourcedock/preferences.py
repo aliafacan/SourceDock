@@ -8,10 +8,11 @@ import json
 import os
 from pathlib import Path
 from sourcedock.core.json_store import write_json
+from sourcedock.core.paths import config_directory
 from sourcedock.i18n import SUPPORTED_LANGUAGES, detect_system_language
 
 
-CONFIG_DIR = os.path.join(os.path.expanduser("~"), ".config", "sourcedock")
+CONFIG_DIR = str(config_directory())
 LEGACY_CONFIG_DIR = os.path.join(os.path.expanduser("~"), ".config", "voltapp")
 OLDER_CONFIG_DIR = os.path.join(os.path.expanduser("~"), ".config", "zorin-app-manager")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "settings.json")
@@ -31,6 +32,8 @@ class AppPreferences:
     check_updates_on_start: bool = False
     notifications_enabled: bool = True
     detailed_table_default: bool = True
+    installed_column_widths: dict[str, int] = None
+    installed_column_widths_manual: dict[str, bool] = None
     show_technical_packages: bool = False
     show_operation_details_by_default: bool = False
     update_schedule_native: str = "never"
@@ -91,6 +94,22 @@ class PreferencesStore:
             except (TypeError, ValueError):
                 return 0.0
 
+        widths = raw.get("installed_column_widths", {})
+        if not isinstance(widths, dict):
+            widths = {}
+        widths = {
+            str(key): max(40, min(1600, int(value)))
+            for key, value in widths.items()
+            if isinstance(key, str) and isinstance(value, (int, float))
+        }
+        manual_widths = raw.get("installed_column_widths_manual", {})
+        if not isinstance(manual_widths, dict):
+            manual_widths = {}
+        manual_widths = {
+            str(key): value is True
+            for key, value in manual_widths.items()
+            if isinstance(key, str)
+        }
         return AppPreferences(
             language=language,
             theme=theme,
@@ -99,6 +118,8 @@ class PreferencesStore:
             check_updates_on_start=check_on_start,
             notifications_enabled=raw.get("notifications_enabled", True) is not False,
             detailed_table_default=raw.get("detailed_table_default", True) is not False,
+            installed_column_widths=widths,
+            installed_column_widths_manual=manual_widths,
             show_technical_packages=raw.get("show_technical_packages") is True,
             show_operation_details_by_default=raw.get("show_operation_details_by_default") is True,
             update_schedule_native=_parse_schedule("update_schedule_native"),

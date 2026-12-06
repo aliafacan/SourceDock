@@ -16,7 +16,16 @@
 
 SourceDock reúne la búsqueda, instalación, actualización y eliminación de aplicaciones APT, Flatpak, Snap y paquetes locales en una interfaz rápida y unificada. Las consultas se ejecutan de forma asíncrona y los errores de cada proveedor se muestran sin ocultar los resultados disponibles.
 
-## Novedades de 2.0.0
+## Novedades de 2.1.0
+
+- **Seguimiento en vivo de actualizaciones masivas:** Cada aplicación muestra su estado real; se pueden abrir los detalles individuales o todos y reintentar solo los fallos que aún tienen actualización.
+- **Columnas persistentes:** Las anchuras de Aplicaciones instaladas se guardan de forma independiente del idioma y los valores truncados aparecen completos al pasar el cursor.
+- **Fechas Snap fiables y limpieza de accesos:** Se usan eventos locales de snapd y se revisan los lanzadores de usuario inválidos después de desinstalar.
+
+![Actualizaciones masivas — tema claro](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-light.png)
+![Actualizaciones masivas — tema oscuro](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-dark.png)
+
+### Anteriormente en 2.0.0
 
 - **Ajustes por pestañas y política de actualizaciones:** Horarios independientes para APT/Nativo, Flatpak y Snap con guardado instantáneo y control para pausar `snapd`.
 - **Limpieza de disco y caché:** Revisa y limpia caché APT, paquetes huérfanos, revisiones antiguas de Snap y runtimes Flatpak.
@@ -83,11 +92,11 @@ Capturas de SourceDock 1.4.10 con metadatos reales consultados en modo de solo l
 
 ## Instalación
 
-Descarga la versión [SourceDock 2.0.0](https://github.com/aliafacan/SourceDock/releases/tag/v2.0.0) y su checksum:
+Descarga la versión [SourceDock 2.1.0](https://github.com/aliafacan/SourceDock/releases/tag/v2.1.0) y su checksum:
 
 ```bash
-sha256sum -c sourcedock_2.0.0_all.deb.sha256
-sudo apt install ./sourcedock_2.0.0_all.deb
+sha256sum -c sourcedock_2.1.0_all.deb.sha256
+sudo apt install ./sourcedock_2.1.0_all.deb
 sourcedock
 ```
 

@@ -10,11 +10,12 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, GObject, Gtk, Pango
 
-from sourcedock.backend.updates import build_update_catalog
-from sourcedock.core.models import SOURCE_APT, SOURCE_FLATPAK
+from sourcedock.backend.updates import UpdateItem, build_update_catalog
+from sourcedock.core.models import SOURCE_APT, SOURCE_FLATPAK, SOURCE_SNAP, UnifiedApplication
 from sourcedock.core.errors import AuthRequiredError, BackendError
 from sourcedock.i18n import source_name, t, translate_provider_error, translate_provider_notice
 from sourcedock.ui.components.dialogs import show_firmware_confirmation
+from sourcedock.ui.components.progress import OperationProgressWindow
 from sourcedock.theme import PALETTES, resolve_theme
 from sourcedock.ui.components.common import ContentState, icon_button, icon_text_button, style_tree_view
 
@@ -46,8 +47,6 @@ class UpdatesViewMixin:
             ("runtimes", "application-x-addon-symbolic", "updates_stat_runtimes"),
             ("firmware", "computer-symbolic", "updates_stat_firmware"),
         ):
-            frame = Gtk.Frame()
-            frame.get_style_context().add_class("summary-card")
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             card.set_margin_top(10)
             card.set_margin_bottom(10)
@@ -62,13 +61,13 @@ class UpdatesViewMixin:
             count = Gtk.Label(label="0", xalign=0)
             count.get_style_context().add_class("summary-count")
             card.pack_start(count, False, False, 0)
-            frame.add(card)
             button = Gtk.Button()
             button.set_relief(Gtk.ReliefStyle.NONE)
             button.set_can_focus(True)
             button.get_style_context().add_class("flat")
+            button.get_style_context().add_class("updates-summary-card")
             button.set_tooltip_text(t(self.preferences.language, title_key))
-            button.add(frame)
+            button.add(card)
             button.connect("clicked", self._on_update_group_card_clicked, group)
             self.updates_summary_cards.pack_start(button, True, True, 0)
             self.updates_stat_buttons[group] = button
@@ -248,6 +247,8 @@ class UpdatesViewMixin:
         self.updates_show_all_btn.set_visible(has_group_filter)
         self.updates_select_all_btn.set_label(t(lang, "updates_select_all"))
         self.updates_apply_btn.set_label(t(lang, "updates_apply"))
+        if getattr(self, "demo_updates_mode", False):
+            self.updates_apply_btn.set_tooltip_text(t(lang, "updates_demo_mode"))
         self._set_updates_status_details_button()
         visible_count = sum(
             item.group == self.updates_active_group
@@ -374,21 +375,26 @@ class UpdatesViewMixin:
         cell.set_property("visible", not is_group)
 
     def _on_updates_query_tooltip(self, treeview, x, y, _keyboard_mode, tooltip):
-        hit = treeview.get_path_at_pos(int(x), int(y))
+        hit = treeview.get_path_at_pos(*treeview.convert_widget_to_bin_window_coords(x, y))
         if not hit:
             return False
         path, column, _cell_x, _cell_y = hit
-        if not self.updates_columns or column is not self.updates_columns[-1][0]:
+        fields = [col for col, _key in self.updates_columns]
+        if column not in fields:
             return False
         iterator = self.updates_model.get_iter(path)
         if iterator is None:
             return False
         item = self.updates_model.get_value(iterator, 5)
-        if item is None or not item.new_version:
-            tooltip.set_text(t(self.preferences.language, "updates_version_unavailable"))
-            treeview.set_tooltip_cell(tooltip, path, column, None)
-            return True
-        return False
+        field = fields.index(column) + 1
+        value = self.updates_model.get_value(iterator, field)
+        if field == 4 and item is not None and not item.new_version:
+            value = t(self.preferences.language, "updates_version_unavailable")
+        if not value:
+            return False
+        tooltip.set_text(value)
+        treeview.set_tooltip_cell(tooltip, path, column, None)
+        return True
 
     def _refresh_selection_summary(self):
         if not hasattr(self, "updates_selection_summary"):
@@ -527,8 +533,17 @@ class UpdatesViewMixin:
         self._reload_updates_async()
         return False
 
-    def _reload_updates_async(self):
+    def _reload_updates_async(self, on_loaded=None):
         if self.updates_loading or self.applications_busy:
+            return
+        def finish(items, notices, error):
+            self._finish_updates_load(items, notices, error)
+            if on_loaded is not None:
+                on_loaded(items, notices, error)
+            return False
+
+        if getattr(self, "demo_updates_mode", False):
+            finish(self._build_demo_update_items(), [], None)
             return
         self.updates_loading = True
         self.updates_refresh_btn.set_sensitive(False)
@@ -553,13 +568,48 @@ class UpdatesViewMixin:
                     snapshot.applications, packages, self.application_registry.native_provider.source
                 )
                 GLib.idle_add(
-                    self._finish_updates_load, items,
+                    finish, items,
                     snapshot.provider_errors + package_errors + snapshot.provider_notices, None,
                 )
             except Exception as exc:
-                GLib.idle_add(self._finish_updates_load, [], [], str(exc))
+                GLib.idle_add(finish, [], [], str(exc))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _build_demo_update_items(self):
+        """Return safe synthetic updates for UI review without package actions."""
+        demo_rows = (
+            ("Firefox", SOURCE_APT, "146.0", "147.0", "firefox"),
+            ("LibreOffice", SOURCE_APT, "25.2.3", "25.2.4", "libreoffice"),
+            ("GNOME Builder", SOURCE_FLATPAK, "48.2", "48.3", "org.gnome.Builder"),
+            ("GIMP", SOURCE_FLATPAK, "3.0.2", "3.0.3", "org.gimp.GIMP"),
+            ("Spotify", SOURCE_SNAP, "1.2.95", "1.2.96", "spotify"),
+            ("WordCraft", SOURCE_SNAP, "0.20.1", "0.20.2", "wordcraft"),
+            ("VLC Media Player", SOURCE_APT, "3.0.21", "3.0.22", "vlc"),
+            ("Krita", SOURCE_FLATPAK, "5.2.6", "5.2.7", "org.kde.krita"),
+            ("Visual Studio Code", SOURCE_SNAP, "1.96", "1.97", "code"),
+            ("Inkscape", SOURCE_FLATPAK, "1.4.1", "1.4.2", "org.inkscape.Inkscape"),
+            ("Audacity", SOURCE_APT, "3.6.4", "3.7.0", "audacity"),
+            ("DeckCraft", SOURCE_SNAP, "0.20.0", "0.20.1", "deckcraft"),
+        )
+        return [
+            UpdateItem(
+                UnifiedApplication(
+                    id=f"demo:{source}:{package}",
+                    name=name,
+                    source=source,
+                    version=old_version,
+                    package_name=package,
+                    update_available=True,
+                    update_supported=True,
+                    update_note=new_version,
+                    install_path=f"/demo/{package}",
+                ),
+                "applications",
+                new_version,
+            )
+            for name, source, old_version, new_version, package in demo_rows
+        ]
 
     def _finish_updates_load(self, items, provider_errors, error):
         self.updates_loading = False
@@ -571,6 +621,9 @@ class UpdatesViewMixin:
         self.update_items = items
         lang = self.preferences.language
         self._render_updates_model()
+        if getattr(self, "demo_updates_mode", False):
+            self.updates_apply_btn.set_sensitive(False)
+            self.updates_apply_btn.set_tooltip_text(t(lang, "updates_demo_mode"))
         for group, (_title, count_label, _title_key) in self.updates_stat_labels.items():
             count_label.set_text(str(sum(item.group == group for item in items)))
         if error:
@@ -715,7 +768,43 @@ class UpdatesViewMixin:
         self._refresh_selection_summary()
 
     def _on_apply_updates(self, _button):
-        items = self._selected_updates()
+        self._apply_update_items(self._selected_updates())
+
+    def _retry_failed_updates(self, dialog, keys, original):
+        lang = self.preferences.language
+        if self.applications_busy or self.updates_loading:
+            dialog._status_label.set_text(t(lang, "store_action_running"))
+            return
+        def identity(app):
+            return (app.source, app.package_name or app.id)
+
+        # Package events lack Flatpak scope. Never guess between two installs.
+        original_keys = [identity(app) for app in original]
+        wanted = {(identity(app), app.install_path if app.source == SOURCE_FLATPAK else "")
+                  for app in original if identity(app) in keys and original_keys.count(identity(app)) == 1}
+        dialog._retry_btn.set_sensitive(False)
+        dialog._status_label.set_text(t(lang, "updates_loading"))
+
+        def loaded(items, notices, error):
+            if not dialog.get_visible():
+                return
+            retry = [item for item in items if item.application.update_supported and
+                     (identity(item.application), item.application.install_path
+                      if item.application.source == SOURCE_FLATPAK else "") in wanted]
+            if error or not retry or self.applications_busy:
+                dialog._status_label.set_text(error or ("\n".join(notices) if notices else
+                    t(lang, "store_action_running" if self.applications_busy else "updates_empty")))
+                dialog._retry_btn.set_sensitive(True)
+                return
+            dialog.destroy()
+            self._apply_update_items(retry, retry_demo=True)
+
+        self._reload_updates_async(on_loaded=loaded)
+
+    def _apply_update_items(self, items, retry_demo=False):
+        if getattr(self, "demo_updates_mode", False):
+            self._run_demo_update_preview(items, retry_demo)
+            return
         if not items:
             return
         lang = self.preferences.language
@@ -744,6 +833,56 @@ class UpdatesViewMixin:
             t(lang, "updates_count", count=len(items)),
             updated_applications=applications,
         )
+
+    def _run_demo_update_preview(self, items, retry_demo=False) -> None:
+        """Animate selected synthetic updates without invoking a provider."""
+        existing = getattr(self, "_demo_progress_window", None)
+        if existing is not None and existing.get_visible():
+            existing.present()
+            return
+        applications = [item.application for item in items]
+        if not applications:
+            return
+        progress = OperationProgressWindow(
+            t(self.preferences.language, "updates_apply"),
+            t(self.preferences.language, "updates_demo_mode"),
+            self,
+            language=self.preferences.language,
+            tracked_applications=applications,
+            retry_failed=lambda dialog, keys: self._retry_failed_updates(dialog, keys, applications),
+            show_details_by_default=True,
+        )
+        self._demo_progress_window = progress
+        total = len(applications)
+        failed_index = total - 1
+
+        def emit_state(index: int, state: str) -> bool:
+            if progress._done or index >= total:
+                return False
+            app = applications[index]
+            package = app.package_name or app.id
+            progress.append_log(f"SOURCEDOCK_PACKAGE {state} {app.source} {package}")
+            return False
+
+        for index in range(total):
+            GLib.timeout_add(180 + index * 420, emit_state, index, "running")
+            GLib.timeout_add(
+                420 + index * 420,
+                emit_state,
+                index,
+                "failed" if not retry_demo and index == failed_index else "done",
+            )
+
+        def finish_demo() -> bool:
+            if not progress._done:
+                failed_app = applications[failed_index]
+                progress.finish(
+                    retry_demo,
+                    t(self.preferences.language, "progress_done" if retry_demo else "progress_demo_failure", name=failed_app.name),
+                )
+            return False
+
+        GLib.timeout_add(900 + total * 420, finish_demo)
 
     def _confirm_firmware_update(self):
         return show_firmware_confirmation(self, self.preferences.language)

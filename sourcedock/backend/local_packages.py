@@ -8,8 +8,10 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import stat
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -640,20 +642,25 @@ def install_local_archive(
         exec_relative = staged_exec.relative_to(staged_dir)
         staged_exec.chmod(0o755)
         main_exec = target_app_dir / exec_relative
-        icon_candidate = _find_archive_icon(staged_dir, safe_slug)
-        bundled_desktop = _find_bundled_desktop_entry(staged_dir)
+        bundled_desktop = _find_bundled_desktop_entry(staged_dir, staged_exec)
         bundled_values = _parse_desktop_entry(bundled_desktop) if bundled_desktop else {}
+        icon_candidate = _find_archive_icon(staged_dir, safe_slug, bundled_desktop, bundled_values.get("Icon", ""))
         product_values = _read_electron_product(staged_exec)
         bundled_name = bundled_values.get("Name", "").strip() or product_values.get("nameShort") or info.name
+        detected_version = product_values.get("version") or info.version
         startup_wm_class = bundled_values.get("StartupWMClass", "").strip()
         if not startup_wm_class:
             if product_values:
-                # VS Code-derived apps reset WM_CLASS after startup to nameShort,
-                # overriding Chromium's --class (including spaces and case).
+                # Packaged Electron apps can report the package name on Wayland.
+                # VS Code-derived apps can reset WM_CLASS to nameShort after startup.
                 application_name = product_values.get("applicationName") or staged_exec.stem
-                startup_wm_class = product_values.get("nameShort") or application_name[:1].upper() + application_name[1:]
+                startup_wm_class = (
+                    product_values.get("windowClass")
+                    or product_values.get("nameShort")
+                    or application_name[:1].upper() + application_name[1:]
+                )
             else:
-                startup_wm_class = _guess_wm_class(staged_exec)
+                startup_wm_class = _archive_window_class(staged_exec, bundled_desktop)
         icon_name = _install_archive_icon(
             icon_candidate, safe_slug,
             fallback_path=str(target_app_dir / Path(icon_candidate).relative_to(staged_dir))
@@ -683,7 +690,7 @@ def install_local_archive(
             report("Portable uygulama kaydı tamamlanıyor...")
             register_portable_app(
                 bundled_name,
-                info.version,
+                detected_version,
                 str(target_app_dir),
                 str(main_exec),
                 str(desktop_file) if desktop_file else "",
@@ -751,8 +758,27 @@ def _find_main_executable(app_dir: Path, app_name: str) -> Path | None:
     return candidates[0]
 
 
-def _find_archive_icon(app_dir: Path, slug: str) -> str:
+def _find_archive_icon(app_dir: Path, slug: str, desktop: Path | None = None, declared: str = "") -> str:
     """Choose a likely application icon instead of an arbitrary large artwork file."""
+    root = app_dir.resolve()
+    reference = Path(declared)
+    if declared and desktop is not None and not reference.is_absolute() and ".." not in reference.parts:
+        for base in (desktop.parent, app_dir):
+            candidate = base / reference
+            if _is_archive_icon(candidate, root):
+                return str(candidate)
+    icons = [
+        path for pattern in ("*.png", "*.svg")
+        for path in app_dir.rglob(pattern) if _is_archive_icon(path, root)
+    ]
+    if declared and ".." not in reference.parts:
+        matching = [
+            path for path in icons
+            if path.name == reference.name or (not reference.suffix and path.stem == reference.name)
+        ]
+        if matching:
+            return str(max(matching, key=lambda path: (path.stat().st_size, str(path))))
+
     # VS Code/Electron distributions contain hundreds of extension icons. The
     # product's Linux launcher artwork is authoritative, regardless of file size.
     product_icons = sorted(
@@ -760,12 +786,23 @@ def _find_archive_icon(app_dir: Path, slug: str) -> str:
         key=lambda path: len(path.relative_to(app_dir).parts),
     )
     for path in product_icons:
-        if path.is_file() and (path.parents[2] / "product.json").is_file():
+        if _is_archive_icon(path, root) and (path.parents[2] / "product.json").is_file():
             return str(path)
-    icons: list[Path] = []
-    for ext in ("*.png", "*.svg"):
-        icons.extend(app_dir.glob(f"**/{ext}"))
-
+    # Some Electron applications ship the complete application and its launcher
+    # artwork inside app.asar.  Reading the small ASAR header is enough to copy
+    # that artwork; the application is never executed during inspection.
+    for archive in sorted(app_dir.glob("**/resources/app.asar"), key=lambda path: len(path.parts)):
+        if not archive.is_file() or not archive.resolve().is_relative_to(root):
+            continue
+        icon_data = _read_asar_member(archive, "icon.png", max_size=10_000_000)
+        if icon_data and icon_data.startswith(b"\x89PNG\r\n\x1a\n"):
+            extracted = app_dir / ("." + re.sub(r"[^a-zA-Z0-9_-]", "_", slug) + "-launcher-icon.png")
+            try:
+                with extracted.open("xb") as stream:
+                    stream.write(icon_data)
+                return str(extracted)
+            except OSError:
+                pass
     if not icons:
         return "package-x-generic"
 
@@ -787,15 +824,45 @@ def _find_archive_icon(app_dir: Path, slug: str) -> str:
     icons.sort(key=score, reverse=True)
     best = icons[0]
 
-    return str(best)
+    return str(best) if score(best)[0] >= 0 else "package-x-generic"
 
 
-def _find_bundled_desktop_entry(root: Path) -> Path | None:
+def _is_archive_icon(path: Path, root: Path) -> bool:
+    return (
+        path.suffix in {".png", ".svg"} and path.is_file()
+        and not path.is_symlink() and path.resolve().is_relative_to(root)
+    )
+
+
+def _find_bundled_desktop_entry(root: Path, executable: Path) -> Path | None:
+    resolved_root = root.resolve()
     candidates = sorted(
-        (path for path in root.rglob("*.desktop") if path.is_file()),
+        (
+            path for path in root.rglob("*.desktop")
+            if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(resolved_root)
+        ),
         key=lambda path: (len(path.relative_to(root).parts), str(path)),
     )
-    return candidates[0] if candidates else None
+    name_matches = []
+    for path in candidates:
+        values = _parse_desktop_entry(path)
+        if values.get("Type", "Application") != "Application" or values.get("Hidden") == "true":
+            continue
+        try:
+            command = shlex.split(values.get("Exec", ""))
+        except ValueError:
+            command = []
+        if command and Path(command[0]).name == executable.name:
+            return path
+        if path.stem.casefold() == executable.stem.casefold():
+            name_matches.append(path)
+    if name_matches:
+        return name_matches[0]
+    if len(candidates) == 1:
+        values = _parse_desktop_entry(candidates[0])
+        if values and not values.get("Exec") and values.get("Type", "Application") == "Application" and values.get("Hidden") != "true":
+            return candidates[0]
+    return None
 
 
 def _parse_desktop_entry(path: Path | None) -> dict[str, str]:
@@ -804,6 +871,8 @@ def _parse_desktop_entry(path: Path | None) -> dict[str, str]:
     values: dict[str, str] = {}
     in_main_section = False
     try:
+        if path.stat().st_size > 256_000:
+            return values
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return values
@@ -820,10 +889,37 @@ def _parse_desktop_entry(path: Path | None) -> dict[str, str]:
 
 def _guess_wm_class(executable: Path) -> str:
     stem = executable.stem.lower()
+    if stem == "zotero":
+        # Zotero's Mozilla launcher uses this case-sensitive Wayland app ID.
+        return "Zotero"
     for suffix in ("-bin", "-gui", "-launcher", "-stable"):
         if stem.endswith(suffix):
             stem = stem[: -len(suffix)]
     return re.sub(r"[^a-zA-Z0-9_-]", "", stem)
+
+
+def _archive_window_class(executable: Path, desktop: Path | None) -> str:
+    """Infer a window class from packaged metadata, preserving its case."""
+    for relative in ("app/application.ini", "application.ini"):
+        path = executable.parent / relative
+        parser = configparser.ConfigParser(interpolation=None)
+        try:
+            if not path.is_file() or not path.resolve().is_relative_to(executable.parent.resolve()):
+                continue
+            if path.stat().st_size > 64_000:
+                continue
+            parser.read_string(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, configparser.Error):
+            continue
+        if not parser.has_section("Gecko"):
+            continue
+        for key in ("RemotingName", "Name"):
+            value = parser.get("App", key, fallback="").strip()
+            if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", value):
+                return value
+    if desktop is not None and re.fullmatch(r"[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+){2,}", desktop.stem):
+        return desktop.stem
+    return _guess_wm_class(executable)
 
 
 def _read_electron_product(executable: Path) -> dict[str, str]:
@@ -835,11 +931,73 @@ def _read_electron_product(executable: Path) -> dict[str, str]:
         if not isinstance(product, dict):
             return {}
         return {
-            key: value.strip() for key in ("nameShort", "nameLong", "applicationName")
+            key: value.strip() for key in ("nameShort", "nameLong", "applicationName", "version")
             if isinstance(value := product.get(key), str) and value.strip()
         }
     except (OSError, ValueError):
+        pass
+
+    # Regular Electron Builder packages commonly keep package.json in app.asar
+    # rather than exposing VS Code's product.json on disk.
+    package_data = _read_asar_member(
+        executable.parent / "resources" / "app.asar", "package.json", max_size=1_000_000
+    )
+    if not package_data:
         return {}
+    try:
+        package = json.loads(package_data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return {}
+    if not isinstance(package, dict):
+        return {}
+    mapping = {
+        "nameShort": package.get("productName") or package.get("name"),
+        "nameLong": package.get("productName") or package.get("name"),
+        "applicationName": package.get("name"),
+        "windowClass": package.get("name"),
+        "version": package.get("version"),
+    }
+    return {
+        key: value.strip()
+        for key, value in mapping.items()
+        if isinstance(value, str) and value.strip()
+    }
+
+
+def _read_asar_member(archive: Path, member: str, max_size: int) -> bytes | None:
+    """Read one bounded, packed file from an Electron ASAR archive."""
+    if not member or member.startswith("/") or ".." in Path(member).parts:
+        return None
+    try:
+        archive_size = archive.stat().st_size
+        with archive.open("rb") as stream:
+            prefix = stream.read(16)
+            if len(prefix) != 16:
+                return None
+            pickle_size, header_size, string_size, json_size = struct.unpack("<4I", prefix)
+            if pickle_size != 4 or not (0 < json_size <= 16_000_000):
+                return None
+            if header_size < json_size or string_size < json_size:
+                return None
+            header = json.loads(stream.read(json_size).decode("utf-8"))
+            node = header
+            for part in member.split("/"):
+                node = node["files"][part]
+            size = node.get("size")
+            offset = node.get("offset")
+            if not isinstance(size, int) or not isinstance(offset, str) or not offset.isdigit():
+                return None
+            if size < 0 or size > max_size:
+                return None
+            data_start = 8 + header_size
+            absolute_offset = data_start + int(offset)
+            if absolute_offset < data_start or absolute_offset + size > archive_size:
+                return None
+            stream.seek(absolute_offset)
+            data = stream.read(size)
+            return data if len(data) == size else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, struct.error):
+        return None
 
 
 def _install_archive_icon(icon_path: str, slug: str, fallback_path: str = "") -> str:
@@ -853,7 +1011,10 @@ def _install_archive_icon(icon_path: str, slug: str, fallback_path: str = "") ->
     try:
         target_dir.mkdir(parents=True, exist_ok=True)
         target = target_dir / f"{slug}{source.suffix.lower()}"
-        shutil.copy2(source, target)
+        with tempfile.TemporaryDirectory(prefix=".sourcedock-icon-", dir=target_dir) as temporary:
+            staged_icon = Path(temporary) / target.name
+            shutil.copy2(source, staged_icon)
+            staged_icon.replace(target)
     except OSError:
         return fallback_path or "application-x-executable"
     # Absolute paths also work before a running desktop's icon-theme cache reloads.
@@ -967,11 +1128,11 @@ def launch_local_package(runner: CommandRunner, info: LocalPackageInfo) -> bool:
 
     # 3. Archive
     if fmt == "archive":
-        from sourcedock.backend.portable import find_portable_app, repair_electron_launcher
+        from sourcedock.backend.portable import find_portable_app, repair_portable_launcher
 
         app = find_portable_app(info.name)
         if app and app.executable and os.path.exists(app.executable):
-            repair_electron_launcher(app)
+            repair_portable_launcher(app)
             if app.desktop_file and os.path.isfile(app.desktop_file) and runner.command_exists("gio"):
                 runner.spawn(["gio", "launch", app.desktop_file], desktop_file=app.desktop_file)
                 return True

@@ -395,6 +395,7 @@ class AptProvider(BaseNativeProvider):
 
         dpkg_installed, dpkg_last = self._parse_dpkg_history()
         apt_installed, apt_last = self._parse_apt_history()
+        system_install_date = self._get_system_install_date()
 
         installed_dates: dict[str, str] = {}
         last_updated_dates: dict[str, str] = {}
@@ -410,7 +411,15 @@ class AptProvider(BaseNativeProvider):
             # Only dpkg actions are verified evidence. Both .list and desktop
             # mtimes are rewritten by upgrades and therefore cannot establish
             # the start of the current installation instance.
-            installed_dates[pkg] = history_value(dpkg_installed, pkg) or history_value(apt_installed, pkg)
+            # Packages shipped in the base image commonly predate retained
+            # dpkg/apt logs. The installer record is the only shared evidence
+            # available for that initial system set; never use it for a
+            # package that has its own verified installation history.
+            installed_dates[pkg] = (
+                history_value(dpkg_installed, pkg)
+                or history_value(apt_installed, pkg)
+                or system_install_date
+            )
             last_updated_dates[pkg] = history_value(dpkg_last, pkg) or history_value(apt_last, pkg)
 
         return installed_dates, last_updated_dates
