@@ -19,7 +19,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango  # pyright: ignore[re
 
 from sourcedock.core.errors import AuthRequiredError, BackendError
 from sourcedock.core.models import InstalledPackageStatus, LocalPackageInfo, UnifiedApplication
-from sourcedock.backend.manager import ApplicationRegistry
+from sourcedock.platform_services import create_application_registry
 from sourcedock.backend.local_packages import launch_local_package
 from sourcedock.backend.mime_integration import get_icon_path
 from sourcedock.i18n import t, translate_backend_message
@@ -38,7 +38,7 @@ class PackageInstallerDialog(Gtk.Dialog):
         language: str = "tr",
         is_installed: bool = False,
         pkg_status: InstalledPackageStatus | None = None,
-        registry: ApplicationRegistry | None = None,
+        registry: object | None = None,
         standalone: bool = False,
         on_finished: Callable[[], None] | None = None,
         replacement_application: UnifiedApplication | None = None,
@@ -52,7 +52,7 @@ class PackageInstallerDialog(Gtk.Dialog):
         self.info = info or LocalPackageInfo(file_path="", format="deb", name="")
         self.language = language
         self.preferences = PreferencesStore().load()
-        self.registry = registry or ApplicationRegistry()
+        self.registry = registry or create_application_registry()
         self.standalone = standalone
         self.on_finished = on_finished
         self.replacement_application = replacement_application

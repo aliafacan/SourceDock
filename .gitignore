@@ -44,6 +44,10 @@ debian/*.log
 /packaging/*.deb.sha256
 /packaging/*.shell-extension.zip
 
+# .NET build outputs
+win/**/bin/
+win/**/obj/
+
 # Shareable UI showcase artifacts
 /artifacts/
 

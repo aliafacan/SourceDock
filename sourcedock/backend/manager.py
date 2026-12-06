@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import json
+import configparser
 import os
 from dataclasses import asdict
 from pathlib import Path
 import re
 import shutil
+import shlex
 import threading
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -183,7 +185,7 @@ class ApplicationRegistry:
             return None
         try:
             raw = json.loads(cache_path.read_text(encoding="utf-8"))
-            if raw.get("version") != 3 or raw.get("app_version") != APP_VERSION:
+            if raw.get("version") != 4 or raw.get("app_version") != APP_VERSION:
                 return None
             saved_at = float(raw.get("saved_at", 0))
             entries = raw.get("applications", [])
@@ -216,7 +218,7 @@ class ApplicationRegistry:
             write_json(
                 cache_path,
                 {
-                    "version": 3,
+                    "version": 4,
                     "app_version": APP_VERSION,
                     "saved_at": time.time(),
                     "inventory_fingerprint": fingerprint,
@@ -768,17 +770,21 @@ class ApplicationRegistry:
             for src, names in native_by_src.items():
                 prov = self.get_native_provider(src)
                 if prov and prov.is_available():
+                    self.runner.emit_output(f"SOURCEDOCK_GROUP running {prov.display_name}")
                     try:
                         self._update_native_packages_for_provider(prov, names)
+                        self.runner.emit_output(f"SOURCEDOCK_GROUP done {prov.display_name}")
                     except AuthRequiredError:
                         raise
                     except Exception as exc:
+                        self.runner.emit_output(f"SOURCEDOCK_GROUP failed {prov.display_name}")
                         failures.append(f"{prov.display_name} ({', '.join(map(str, names))}): {exc}")
 
         flatpak_apps = [app for app in applications if app.source == SOURCE_FLATPAK]
         if flatpak_apps and self.runner.command_exists("flatpak"):
             user_base = os.path.expanduser("~/.local/share/flatpak")
             for app in flatpak_apps:
+                self.runner.emit_output(f"SOURCEDOCK_PACKAGE running flatpak {app.package_name}")
                 cmd = ["flatpak", "update"]
                 if app.install_path.startswith(user_base):
                     cmd.append("--user")
@@ -787,16 +793,22 @@ class ApplicationRegistry:
                 cmd.extend(["-y", app.package_name])
                 res = self.runner.run(cmd, timeout=1800, check=False)
                 if not self._is_completed_success(res):
+                    self.runner.emit_output(f"SOURCEDOCK_PACKAGE failed flatpak {app.package_name}")
                     failures.append(f"Flatpak ({app.name}): {self._extract_error(res, 'update failed')}")
+                else:
+                    self.runner.emit_output(f"SOURCEDOCK_PACKAGE done flatpak {app.package_name}")
 
         snap_apps = [app for app in applications if app.source == SOURCE_SNAP]
         if snap_apps and self.runner.command_exists("snap"):
             for app in snap_apps:
+                self.runner.emit_output(f"SOURCEDOCK_PACKAGE running snap {app.package_name}")
                 try:
                     self.runner.run_privileged(["snap", "refresh", app.package_name], timeout=1800)
+                    self.runner.emit_output(f"SOURCEDOCK_PACKAGE done snap {app.package_name}")
                 except AuthRequiredError:
                     raise
                 except Exception as exc:
+                    self.runner.emit_output(f"SOURCEDOCK_PACKAGE failed snap {app.package_name}")
                     failures.append(f"Snap ({app.name}): {exc}")
 
         firmware_apps = [app for app in applications if app.source == SOURCE_FIRMWARE]
@@ -874,6 +886,40 @@ class ApplicationRegistry:
             if purge:
                 self._remove_user_data_dirs(application.name)
             return
+
+    def find_invalid_user_desktop_entries(self, application: UnifiedApplication) -> list[str]:
+        """Return only user launchers whose resolved executable no longer exists."""
+        root = Path.home() / ".local" / "share" / "applications"
+        if not root.is_dir():
+            return []
+        expected = Path((application.executable or "").split()[0]).name
+        invalid: list[str] = []
+        for path in sorted(root.glob("*.desktop")):
+            parser = configparser.ConfigParser(interpolation=None)
+            parser.optionxform = str
+            try:
+                parser.read(path, encoding="utf-8")
+                section = parser["Desktop Entry"]
+                command = shlex.split(section.get("Exec", ""))
+            except (OSError, ValueError, configparser.Error):
+                continue
+            if not command or section.get("Type", "Application") != "Application":
+                continue
+            target = command[0]
+            resolved = Path(target) if os.path.isabs(target) else shutil.which(target)
+            matches_app = expected and (Path(target).name == expected or Path(resolved or target).name == expected)
+            if matches_app and resolved is None:
+                invalid.append(str(path))
+        return invalid
+
+    def trash_user_desktop_entries(self, paths: list[str]) -> None:
+        for raw_path in paths:
+            path = Path(raw_path).expanduser()
+            user_root = Path.home() / ".local" / "share" / "applications"
+            if not path.is_file() or path.parent != user_root:
+                continue
+            if self.runner.command_exists("gio"):
+                self.runner.run(["gio", "trash", str(path)], timeout=15, check=True)
 
     def remove_native_package(self, package_name: str, purge: bool = False) -> None:
         """Belirtilen native (APT/DNF/vb.) sistem paketini kaldırır."""

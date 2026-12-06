@@ -334,7 +334,7 @@ class PackagesViewMixin:
         return True
 
     def _on_packages_query_tooltip(self, treeview, x, y, _keyboard_mode, tooltip) -> bool:
-        hit = treeview.get_path_at_pos(int(x), int(y))
+        hit = treeview.get_path_at_pos(*treeview.convert_widget_to_bin_window_coords(x, y))
         if not hit:
             return False
         path, column, _cell_x, _cell_y = hit

@@ -16,7 +16,16 @@
 
 SourceDock verwaltet Anwendungen und Pakete aus APT, Flatpak, Snap und lokalen Paketdateien in einer einzigen, responsiven Oberfläche. Die Anwendung arbeitet asynchron, zeigt Anbieterfehler transparent an und fordert erhöhte Rechte erst für die jeweilige bestätigte Aktion an.
 
-## Neu in 2.0.0
+## Neu in 2.1.0
+
+- **Live-Verfolgung von Sammelaktualisierungen:** Jede Anwendung zeigt ihren belegten Status; Einzel- und Gesamtdetails sowie erneute Versuche für weiterhin verfügbare fehlgeschlagene Updates sind verfügbar.
+- **Dauerhafte Tabellenspalten:** Breiten der installierten Anwendungen bleiben sprachunabhängig erhalten; gekürzte Werte werden beim Überfahren vollständig angezeigt.
+- **Zuverlässige Snap-Daten und Verknüpfungsprüfung:** Lokale snapd-Ereignisse liefern die Datumswerte, ungültige Benutzer-Starter werden nach der Entfernung überprüft.
+
+![Sammelaktualisierungen — helles Thema](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-light.png)
+![Sammelaktualisierungen — dunkles Thema](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-dark.png)
+
+### Früher in 2.0.0
 
 - **Mehrseitige Einstellungen & Aktualisierungsrichtlinie:** Unabhängige Prüfintervalle für APT/Nativ, Flatpak und Snap mit sofortiger Speicherung sowie Pause/Fortsetzen für `snapd`-Hintergrundupdates.
 - **Festplatten- & Cache-Bereinigung:** APT-Cache, nicht benötigte Pakete, alte Snap-Revisionen und ungenutzte Flatpak-Laufzeiten detailliert prüfen und bereinigen.
@@ -83,11 +92,11 @@ Aufgenommen mit SourceDock 1.4.10 und ausschließlich gelesenen Systemmetadaten;
 
 ## Installation
 
-Die aktuelle Version ist [SourceDock 2.0.0](https://github.com/aliafacan/SourceDock/releases/tag/v2.0.0). Lade die DEB-Datei und die SHA-256-Datei herunter:
+Die aktuelle Version ist [SourceDock 2.1.0](https://github.com/aliafacan/SourceDock/releases/tag/v2.1.0). Lade die DEB-Datei und die SHA-256-Datei herunter:
 
 ```bash
-sha256sum -c sourcedock_2.0.0_all.deb.sha256
-sudo apt install ./sourcedock_2.0.0_all.deb
+sha256sum -c sourcedock_2.1.0_all.deb.sha256
+sudo apt install ./sourcedock_2.1.0_all.deb
 sourcedock
 ```
 

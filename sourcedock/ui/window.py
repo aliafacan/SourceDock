@@ -23,13 +23,16 @@ from sourcedock.core.models import (
     StoreResult,
     UnifiedApplication,
 )
+from sourcedock.platform_services import create_application_registry, create_store_registry
+# Compatibility aliases retained for extensions and the existing test harness;
+# construction still goes through the platform service factories above.
 from sourcedock.backend.manager import ApplicationRegistry
+from sourcedock.store.registry import StoreRegistry
 from sourcedock.backend.update_checker import (
     ReleaseInfo,
     check_latest_release_result,
     download_release_package,
 )
-from sourcedock.store.registry import StoreRegistry
 from sourcedock.i18n import t
 from sourcedock.preferences import PreferencesStore
 from sourcedock.theme import get_theme_css, resolve_theme, system_reduced_motion
@@ -63,6 +66,7 @@ class MainWindow(
     def __init__(self, preferences_store: PreferencesStore):
         self.preferences_store = preferences_store
         self.preferences = preferences_store.load()
+        self.demo_updates_mode = "--demo-updates" in sys.argv
         super().__init__(title=APP_TITLE)
         self._release_check_destroyed = False
         self._release_check_initial_timer_id = 0
@@ -72,8 +76,10 @@ class MainWindow(
         self._notified_release_version = ""
         self._release_update_in_progress = False
 
-        self.application_registry = ApplicationRegistry()
-        self.store_registry = StoreRegistry()
+        # Keep the Linux test/extension injection points while allowing the
+        # platform factory to select the Windows services.
+        self.application_registry = ApplicationRegistry() if os.name != "nt" else create_application_registry()
+        self.store_registry = StoreRegistry() if os.name != "nt" else create_store_registry()
 
         # Installed apps state
         self.applications: list[UnifiedApplication] = []
@@ -517,6 +523,11 @@ class MainWindow(
         if hasattr(self, "applications_tree_col_last_updated"):
             self.applications_tree_col_last_updated.set_title(t(lang, "applications_col_last_updated"))
         self.applications_tree_col_location.set_title(t(lang, "applications_col_location"))
+        if hasattr(self, "_fit_installed_column_headers"):
+            self._fit_installed_column_headers()
+        if hasattr(self, "applications_reset_columns_btn"):
+            self.applications_reset_columns_btn.set_label(t(lang, "applications_reset_columns"))
+            self.applications_reset_columns_btn.set_tooltip_text(t(lang, "applications_reset_columns"))
         self.applications_launch_btn.set_label(t(lang, "applications_launch"))
         self.applications_launch_btn.set_tooltip_text(t(lang, "tooltip_installed_launch"))
         if hasattr(self, "applications_details_btn"):

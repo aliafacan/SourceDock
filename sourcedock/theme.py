@@ -94,9 +94,13 @@ label, window box, dialog box {{ color: @text; }}
 .brand-title {{ font-size: 16pt; font-weight: bold; }}
 .state-title {{ font-size: 14pt; font-weight: bold; }}
 .page-title {{ font-size: 16pt; font-weight: bold; }}
-.summary-card {{ background: @surface; border: 1px solid @border; border-radius: 10px; }}
+.summary-card {{ background: transparent; border: 0; border-radius: 10px; box-shadow: none; }}
+frame.summary-card > border {{ background: transparent; border: 0; border-radius: 10px; box-shadow: none; padding: 0; }}
+button.flat.updates-summary-card {{ background: @surface; border: 1px solid @border; border-radius: 10px; box-shadow: none; padding: 0; }}
+button.flat.updates-summary-card:hover {{ background: @surface_hover; border-color: @focus; }}
+button.updates-summary-card:focus {{ outline: 2px solid alpha(@focus, 0.45); outline-offset: 3px; }}
 .summary-card-active {{ background: alpha(@focus, 0.16); border-radius: 10px; }}
-.summary-card-active .summary-card {{ border-color: @focus; }}
+button.flat.updates-summary-card.summary-card-active {{ background: @selection; border-color: @focus; }}
 .updates-group-row {{ background: @surface; }}
 .summary-count {{ font-size: 17pt; font-weight: bold; }}
 .card-action {{ color: @focus; font-weight: bold; }}
@@ -171,6 +175,19 @@ listbox, flowbox {{ background: transparent; }}
 flowboxchild {{ padding: 0; }}
 listbox row {{ background: transparent; border-bottom: 1px solid @border; border-radius: 0; padding: 12px; }}
 listbox row:hover {{ background: @surface_hover; }}
+/* Paint the progress surface on the child box, never on GtkListBoxRow. */
+.bulk-progress-scroll, .bulk-progress-scroll viewport, .bulk-progress-scroll list {{ background: @background; }}
+.bulk-progress-scroll list > row.progress-item-row {{
+    background: transparent;
+    background-image: none;
+    border: 0;
+    outline: 0;
+    box-shadow: none;
+    padding: 0;
+}}
+.progress-item-surface {{ background: @surface; color: @text; border: 1px solid @border; border-radius: 8px; box-shadow: none; }}
+.progress-item-surface:hover {{ background: @surface_hover; border-color: @focus; }}
+.progress-item-status {{ color: @muted; min-width: 110px; }}
 .permissions-dialog, .permissions-dialog * {{ font-size: {permission_font}; }}
 .permissions-dialog .permission-app-title {{ font-weight: bold; }}
 .permissions-dialog .permissions-heading {{ border-bottom: 1px solid @border; padding-bottom: 16px; }}

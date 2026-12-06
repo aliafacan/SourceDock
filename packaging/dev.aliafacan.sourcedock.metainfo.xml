@@ -18,6 +18,11 @@
   <categories><category>System</category><category>PackageManager</category></categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.1.0" date="2026-12-06" type="stable">
+      <description>
+        <p>Adds provider-backed bulk update progress, persistent installed columns, reliable local Snap dates, shortcut review after removal, per-application operation details, and retry for still-available failed updates.</p>
+      </description>
+    </release>
     <release version="2.0.1" date="2026-12-01" type="stable">
       <description>
         <p>Improves portable application icons and taskbar matching, recovers missing APT installation dates from installer records, and clarifies the Snap automatic refresh hold.</p>

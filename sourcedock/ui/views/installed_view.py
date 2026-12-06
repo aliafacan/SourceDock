@@ -271,6 +271,7 @@ class InstalledViewMixin:
         self.applications_tree.get_style_context().add_class("applications-tree")
         self.applications_tree.connect("row-activated", self.on_application_tree_activated)
         self.applications_tree.connect("button-press-event", self.on_application_tree_button_press)
+        self.applications_tree.connect("button-release-event", self._save_installed_column_widths)
         self.applications_tree.connect("key-press-event", self.on_applications_tree_key_press)
         self.applications_tree.connect("query-tooltip", self.on_applications_tree_query_tooltip)
 
@@ -295,6 +296,7 @@ class InstalledViewMixin:
         self.applications_tree.append_column(app_col)
 
         source_renderer = Gtk.CellRendererText()
+        source_renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
         source_col = Gtk.TreeViewColumn()
         self.applications_tree_col_source = source_col
         source_col.pack_start(source_renderer, True)
@@ -317,6 +319,7 @@ class InstalledViewMixin:
         self.applications_tree.append_column(version_col)
 
         size_renderer = Gtk.CellRendererText()
+        size_renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
         size_col = Gtk.TreeViewColumn()
         self.applications_tree_col_size = size_col
         size_col.pack_start(size_renderer, True)
@@ -327,6 +330,7 @@ class InstalledViewMixin:
         self.applications_tree.append_column(size_col)
 
         inst_date_renderer = Gtk.CellRendererText()
+        inst_date_renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
         inst_date_col = Gtk.TreeViewColumn()
         self.applications_tree_col_installed_date = inst_date_col
         self.applications_tree_col_date = inst_date_col
@@ -339,6 +343,7 @@ class InstalledViewMixin:
         self.applications_tree.append_column(inst_date_col)
 
         last_upd_renderer = Gtk.CellRendererText()
+        last_upd_renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
         last_upd_col = Gtk.TreeViewColumn()
         self.applications_tree_col_last_updated = last_upd_col
         last_upd_col.pack_start(last_upd_renderer, True)
@@ -360,6 +365,19 @@ class InstalledViewMixin:
         location_col.set_expand(True)
         location_col.set_min_width(120)
         self.applications_tree.append_column(location_col)
+        self._installed_column_defaults = {
+            "app": 240, "source": 90, "version": 140, "size": 90,
+            "installed_date": 145, "last_updated": 145, "location": 240,
+        }
+        self._installed_columns = {
+            "app": app_col, "source": source_col, "version": version_col,
+            "size": size_col, "installed_date": inst_date_col,
+            "last_updated": last_upd_col, "location": location_col,
+        }
+        stored_widths = getattr(self.preferences, "installed_column_widths", {}) or {}
+        for column_id, column in self._installed_columns.items():
+            column.set_fixed_width(int(stored_widths.get(column_id, self._installed_column_defaults[column_id])))
+            column.connect("notify::width", self._on_installed_column_width_changed, column_id)
         detailed_default = getattr(self.preferences, "detailed_table_default", True)
         for column in (inst_date_col, last_upd_col, location_col):
             column.set_visible(detailed_default)
@@ -378,6 +396,10 @@ class InstalledViewMixin:
             ],
         )
         search_row.pack_end(self.applications_table_toggle, False, False, 0)
+        self.applications_reset_columns_btn = Gtk.Button()
+        self.applications_reset_columns_btn.connect("clicked", self._reset_installed_column_widths)
+        search_row.pack_end(self.applications_reset_columns_btn, False, False, 0)
+        self._installed_columns_ready = True
 
         self.applications_layout_toggle = Gtk.ToggleButton()
         icon_button(
@@ -548,6 +570,98 @@ class InstalledViewMixin:
 
         self.application_filter_buttons["all"].set_active(True)
         self.applications_category_combo.set_active(0)
+
+    def _fit_installed_column_headers(self) -> None:
+        """Keep translated headers readable without overwriting user widths."""
+        manual = getattr(self.preferences, "installed_column_widths_manual", {}) or {}
+        stored_widths = getattr(self.preferences, "installed_column_widths", {}) or {}
+        self._fitting_installed_columns = True
+        try:
+            for column_id, column in getattr(self, "_installed_columns", {}).items():
+                title = column.get_title() or ""
+                header = column.get_widget()
+                if not isinstance(header, Gtk.Label):
+                    header = Gtk.Label(xalign=0)
+                    header.set_ellipsize(Pango.EllipsizeMode.END)
+                    column.set_widget(header)
+                header.set_text(title)
+                header.set_tooltip_text(title)
+                header.show()
+                header_width = self.applications_tree.create_pango_layout(title).get_pixel_size()[0] + 40
+                values = [title]
+                for app in getattr(self, "filtered_applications", []):
+                    values.append({
+                        "app": app.name,
+                        "source": self._application_source_label(app.source),
+                        "version": app.version or "—",
+                        "size": self._format_application_size(self._get_app_size_fallback(app)),
+                        "installed_date": self._get_app_date_fallback(app)[0],
+                        "last_updated": self._get_app_date_fallback(app)[1],
+                        "location": app.install_path or app.desktop_file or "—",
+                    }[column_id])
+                natural_width = max(
+                    (self.applications_tree.create_pango_layout(value).get_pixel_size()[0] for value in values),
+                    default=0,
+                ) + 28
+                # The heading is a hard lower bound. A saved narrow data
+                # width must never turn "Kurulum Tarihi" into "Kurulum...".
+                required_width = max(40, header_width)
+                column.set_min_width(required_width)
+                if not manual.get(column_id, False):
+                    column.set_min_width(max(required_width, natural_width))
+                    column.set_fixed_width(max(column.get_width(), natural_width))
+                else:
+                    # Before the window is realized GTK reports width=0 even
+                    # after set_fixed_width(). Use the persisted value as the
+                    # source of truth or startup fitting silently loses it.
+                    saved_width = int(stored_widths.get(column_id, 0) or 0)
+                    current_width = max(column.get_width(), saved_width)
+                    column.set_fixed_width(max(current_width, required_width))
+        finally:
+            self._fitting_installed_columns = False
+
+    def _on_installed_column_width_changed(self, column, _param, column_id: str) -> None:
+        if (not getattr(self, "_installed_columns_ready", False)
+                or getattr(self, "_fitting_installed_columns", False)
+                or column.get_width() <= 0):
+            return
+        widths = dict(getattr(self.preferences, "installed_column_widths", {}) or {})
+        widths[column_id] = int(column.get_width())
+        self.preferences.installed_column_widths = widths
+        manual = dict(getattr(self.preferences, "installed_column_widths_manual", {}) or {})
+        manual[column_id] = True
+        self.preferences.installed_column_widths_manual = manual
+        self.preferences_store.save(self.preferences)
+
+    def _save_installed_column_widths(self, _treeview, _event) -> bool:
+        """Persist widths after GTK finishes a divider drag."""
+        if not getattr(self, "_installed_columns_ready", False):
+            return False
+        widths = dict(getattr(self.preferences, "installed_column_widths", {}) or {})
+        manual = dict(getattr(self.preferences, "installed_column_widths_manual", {}) or {})
+        changed = False
+        for column_id, column in self._installed_columns.items():
+            width = column.get_width()
+            if width > 0 and widths.get(column_id) != int(width):
+                widths[column_id] = int(width)
+                changed = True
+            if width > 0:
+                manual[column_id] = True
+        if changed:
+            self.preferences.installed_column_widths = widths
+            self.preferences.installed_column_widths_manual = manual
+            self.preferences_store.save(self.preferences)
+        return False
+
+    def _reset_installed_column_widths(self, _button=None) -> None:
+        self._fitting_installed_columns = True
+        self.preferences.installed_column_widths = dict(self._installed_column_defaults)
+        self.preferences.installed_column_widths_manual = {}
+        for column_id, column in self._installed_columns.items():
+            column.set_fixed_width(self._installed_column_defaults[column_id])
+        self._fitting_installed_columns = False
+        self.preferences_store.save(self.preferences)
+        self._installed_columns_ready = True
 
     def _on_applications_layout_toggled(self, button: Gtk.ToggleButton) -> None:
         is_grid = button.get_active()
@@ -743,10 +857,10 @@ class InstalledViewMixin:
         _keyboard_mode: bool,
         tooltip: Gtk.Tooltip,
     ) -> bool:
-        res = treeview.get_path_at_pos(x, y)
-        if not res:
+        hit = treeview.get_path_at_pos(*treeview.convert_widget_to_bin_window_coords(x, y))
+        if not hit:
             return False
-        path, column, _cell_x, _cell_y = res
+        path, column, _cell_x, _cell_y = hit
         model = self.applications_store
         if model is None:
             return False
@@ -759,31 +873,34 @@ class InstalledViewMixin:
 
         app: UnifiedApplication | None = model.get_value(it, _AC_APP)
 
+        def show_cell_tooltip(text: str) -> bool:
+            if not text:
+                return False
+            tooltip.set_text(text)
+            treeview.set_tooltip_cell(tooltip, path, column, None)
+            return True
+
         # Fare imlecinin üzerinde olduğu sütuna göre baloncuk (tooltip) göster
         if column == getattr(self, "applications_tree_col_location", None):
             loc = model.get_value(it, _AC_LOCATION)
             if loc and loc != "-":
-                tooltip.set_text(loc)
-                treeview.set_tooltip_cell(tooltip, path, column, None)
-                return True
+                return show_cell_tooltip(loc)
         elif column == getattr(self, "applications_tree_col_version", None):
             ver = model.get_value(it, _AC_VERSION)
             if ver and ver != "-":
-                tooltip.set_text(ver)
-                treeview.set_tooltip_cell(tooltip, path, column, None)
-                return True
+                return show_cell_tooltip(ver)
         elif column == getattr(self, "applications_tree_col_installed_date", None):
             dt = model.get_value(it, _AC_INSTALLED_DATE)
             if dt and dt != "-":
-                tooltip.set_text(f"{t(self.preferences.language, 'applications_col_installed_date')}: {dt}")
-                treeview.set_tooltip_cell(tooltip, path, column, None)
-                return True
+                return show_cell_tooltip(
+                    f"{t(self.preferences.language, 'applications_col_installed_date')}: {dt}"
+                )
         elif column == getattr(self, "applications_tree_col_last_updated", None):
             dt = model.get_value(it, _AC_LAST_UPDATED)
             if dt and dt != "-":
-                tooltip.set_text(f"{t(self.preferences.language, 'applications_col_last_updated')}: {dt}")
-                treeview.set_tooltip_cell(tooltip, path, column, None)
-                return True
+                return show_cell_tooltip(
+                    f"{t(self.preferences.language, 'applications_col_last_updated')}: {dt}"
+                )
         elif column == getattr(self, "applications_tree_col_app", None):
             name = model.get_value(it, _AC_NAME)
             pkg = (app.package_name or app.id) if app else ""
@@ -793,21 +910,15 @@ class InstalledViewMixin:
                 lines.append(f"({pkg})")
             if summary:
                 lines.append(summary)
-            tooltip.set_text("\n".join(lines))
-            treeview.set_tooltip_cell(tooltip, path, column, None)
-            return True
+            return show_cell_tooltip("\n".join(lines))
         elif column == getattr(self, "applications_tree_col_size", None):
             sz = model.get_value(it, _AC_SIZE_STR)
             if sz and sz != "-":
-                tooltip.set_text(f"{t(self.preferences.language, 'applications_col_size')}: {sz}")
-                treeview.set_tooltip_cell(tooltip, path, column, None)
-                return True
+                return show_cell_tooltip(f"{t(self.preferences.language, 'applications_col_size')}: {sz}")
         elif column == getattr(self, "applications_tree_col_source", None):
             src = model.get_value(it, _AC_SOURCE)
             if src:
-                tooltip.set_text(f"{t(self.preferences.language, 'applications_col_source')}: {src}")
-                treeview.set_tooltip_cell(tooltip, path, column, None)
-                return True
+                return show_cell_tooltip(f"{t(self.preferences.language, 'applications_col_source')}: {src}")
 
         return False
 
@@ -1037,8 +1148,50 @@ class InstalledViewMixin:
             progress_title_key="applications_progress_remove",
             refresh_after=False,
             progress_message=application.name,
-            on_success=lambda: self._forget_removed_applications([application]),
+            on_success=lambda: self._handle_removed_application(application),
         )
+
+    def _handle_removed_application(self, application: UnifiedApplication) -> None:
+        self._forget_removed_applications([application])
+        try:
+            stale = self.application_registry.find_invalid_user_desktop_entries(application)
+        except Exception:
+            stale = []
+        if not stale:
+            return
+        # Do not block the completion callback (it may be invoked by a worker
+        # completion idle handler); present the review action on the next GTK tick.
+        GLib.idle_add(self._show_invalid_desktop_entries, stale)
+
+    def _show_invalid_desktop_entries(self, stale: list[str]) -> bool:
+        dialog = Gtk.Dialog(
+            title=t(self.preferences.language, "desktop_cleanup_title"),
+            transient_for=self, modal=True, destroy_with_parent=True,
+        )
+        prepare_dialog(dialog, width=620, height=360)
+        content = dialog.get_content_area()
+        label = Gtk.Label(label=t(self.preferences.language, "desktop_cleanup_body", count=len(stale)), xalign=0)
+        label.set_line_wrap(True)
+        content.pack_start(label, False, False, 0)
+        checks = []
+        for path in stale:
+            check = Gtk.CheckButton(label=Path(path).name)
+            check.set_tooltip_text(path)
+            check.set_active(False)
+            checks.append((check, path))
+            content.pack_start(check, False, False, 0)
+        dialog.add_button(t(self.preferences.language, "password_cancel"), Gtk.ResponseType.CANCEL)
+        trash = dialog.add_button(t(self.preferences.language, "desktop_cleanup_trash"), Gtk.ResponseType.OK)
+        trash.get_style_context().add_class("destructive-action")
+        content.show_all()
+        if dialog.run() == Gtk.ResponseType.OK:
+            selected = [path for check, path in checks if check.get_active()]
+            try:
+                self.application_registry.trash_user_desktop_entries(selected)
+            except BackendError as exc:
+                self._set_applications_status(self._application_error_message(str(exc)), "red")
+        dialog.destroy()
+        return False
 
     def _forget_removed_applications(self, removed: list[UnifiedApplication]) -> bool:
         """Apply confirmed removals to the visible inventory without a rescan."""
@@ -1495,6 +1648,9 @@ class InstalledViewMixin:
             show_details_by_default=getattr(
                 self.preferences, "show_operation_details_by_default", False
             ),
+            tracked_applications=updated_applications if action_name in ("updates", "update_all") else None,
+            retry_failed=(lambda dialog, keys: self._retry_failed_updates(dialog, keys, updated_applications))
+            if action_name in ("updates", "update_all") else None,
         )
         runner.set_output_callback(
             lambda line: GLib.idle_add(progress_dialog.append_log, line),
@@ -1736,6 +1892,7 @@ class InstalledViewMixin:
                     app,
                 ]
             )
+        self._fit_installed_column_headers()
         # Only build widgets for the active representation. The other view is
         # populated lazily when the user switches to it.
         is_grid = (
@@ -2310,10 +2467,10 @@ class InstalledViewMixin:
             return False
 
         def worker():
-            from sourcedock.backend.manager import ApplicationRegistry
-
             try:
-                registry = ApplicationRegistry(distro_info=self.application_registry.distro)
+                from sourcedock.platform_services import create_application_registry
+
+                registry = create_application_registry(distro_info=self.application_registry.distro)
                 info = registry.inspect_local_package(filename)
                 status = registry.get_local_package_status(info)
                 replacement = registry.find_native_replacement(info, snapshot=known_snapshot)

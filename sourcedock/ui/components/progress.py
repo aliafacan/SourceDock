@@ -31,6 +31,8 @@ class OperationProgressWindow(Gtk.Window):
         language: str = "tr",
         cancel_fn: Callable[[], bool] | None = None,
         show_details_by_default: bool = False,
+        tracked_applications: list | None = None,
+        retry_failed=None,
     ) -> None:
         super().__init__(title=title)
         self.language = language
@@ -58,6 +60,8 @@ class OperationProgressWindow(Gtk.Window):
         self._install_items_total: int | None = None
         self._install_phase_started = False
         self._current_package = ""
+        self._tracked_rows: dict[tuple[str, str], tuple[Gtk.Image, Gtk.Label, Gtk.Label]] = {}
+        self._tracked_status: dict[tuple[str, str], str] = {}
         self.connect("delete-event", self._on_delete_event)
 
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -76,6 +80,69 @@ class OperationProgressWindow(Gtk.Window):
         self._progress = Gtk.ProgressBar()
         self._progress.set_pulse_step(0.05)
         content.pack_start(self._progress, False, False, 0)
+
+        self._tracked_summary = None
+        self._item_buffers = {}
+        self._row_keys = {}
+        if tracked_applications:
+            self._tracked_summary = Gtk.Label(xalign=0)
+            content.pack_start(self._tracked_summary, False, False, 0)
+            self._tracked_list = Gtk.ListBox()
+            self._tracked_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+            tracked_scroll = Gtk.ScrolledWindow()
+            tracked_scroll.get_style_context().add_class("bulk-progress-scroll")
+            # Keep the summary and log controls anchored while only the
+            # application rows scroll for large bulk operations.
+            tracked_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.ALWAYS)
+            tracked_scroll.set_min_content_height(150)
+            tracked_scroll.set_max_content_height(280)
+            tracked_scroll.set_size_request(-1, 280)
+            tracked_scroll.set_vexpand(False)
+            tracked_scroll.add(self._tracked_list)
+            content.pack_start(tracked_scroll, False, False, 0)
+            for app in tracked_applications:
+                key = (getattr(app, "source", ""), getattr(app, "package_name", "") or getattr(app, "id", ""))
+                row = Gtk.ListBoxRow()
+                row.set_size_request(-1, 56)
+                self._row_keys[row] = key
+                self._item_buffers[key] = Gtk.TextBuffer()
+                row.get_style_context().add_class("progress-item-row")
+                box = Gtk.Box(spacing=8)
+                # Keep the ListBoxRow itself visually neutral.  GTK themes can
+                # paint a native row outline on top of our CSS (especially in
+                # the light theme); the inner surface is the only painted
+                # element so the row never gets a second dark border.
+                box.get_style_context().add_class("progress-item-surface")
+                box.set_margin_top(5)
+                box.set_margin_bottom(5)
+                box.set_margin_start(6)
+                box.set_margin_end(6)
+                icon = Gtk.Image.new_from_icon_name("content-loading-symbolic", Gtk.IconSize.BUTTON)
+                box.pack_start(icon, False, False, 0)
+                text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+                name = Gtk.Label(xalign=0)
+                name.set_ellipsize(Pango.EllipsizeMode.END)
+                name.set_text(getattr(app, "name", key[1]))
+                detail = Gtk.Label(xalign=0)
+                detail.set_ellipsize(Pango.EllipsizeMode.END)
+                detail.get_style_context().add_class("dim-label")
+                old = getattr(app, "version", "")
+                new = getattr(app, "update_note", "")
+                detail.set_text(f"{old} → {new}" if old and new else "")
+                text_box.pack_start(name, False, False, 0)
+                text_box.pack_start(detail, False, False, 0)
+                status = Gtk.Label(xalign=1)
+                status.set_ellipsize(Pango.EllipsizeMode.END)
+                status.set_max_width_chars(24)
+                status.get_style_context().add_class("progress-item-status")
+                box.pack_start(text_box, True, True, 0)
+                box.pack_end(status, False, False, 0)
+                row.add(box)
+                self._tracked_list.add(row)
+                self._tracked_rows[key] = (icon, name, status)
+                self._tracked_status[key] = "pending"
+                self._set_tracked_row(key, "pending")
+            self._refresh_tracked_summary()
 
         self._title_label = Gtk.Label(label=t(self.language, "progress_preparing"))
         self._title_label.set_xalign(0)
@@ -109,7 +176,18 @@ class OperationProgressWindow(Gtk.Window):
 
         button_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         button_row.set_halign(Gtk.Align.END)
+        self._retry_btn = None
+        if retry_failed and tracked_applications:
+            self._retry_btn = Gtk.Button(label=t(language, "updates_retry_failed"))
+            self._retry_btn.set_no_show_all(True)
+            self._retry_btn.connect("clicked", lambda _: retry_failed(self, self._retry_keys))
+            button_row.pack_start(self._retry_btn, False, False, 0)
         content.pack_start(button_row, False, False, 0)
+        if tracked_applications:
+            self._tracked_list.connect("row-selected", self._select_detail)
+            all_details = Gtk.Button(label=t(self.language, "progress_all_details"))
+            all_details.connect("clicked", self._show_all_details)
+            button_row.pack_start(all_details, False, False, 0)
 
         self._cancel_fn = cancel_fn
         if cancel_fn is not None:
@@ -201,7 +279,14 @@ class OperationProgressWindow(Gtk.Window):
                 self._last_output_at = self._phase_started
                 self._set_activity_phase(t(self.language, "progress_running"), self._running_provider)
             return
+        if line.startswith("SOURCEDOCK_PACKAGE "):
+            self._consume_tracked_marker(line)
+            return
+        if line.startswith("SOURCEDOCK_GROUP "):
+            self._consume_tracked_marker(line)
+            return
         self._last_output_at = time.monotonic()
+        self._consume_provider_package_event(line)
         # Terminal redraw bars are represented by the single GTK progress bar.
         # Keep diagnostics, phases and errors, without repeating ASCII bars.
         terminal_progress = bool(re.search(r"[█▉▊▋▌▍▎▏■░▒▓━═]{2,}|^\s*\d+(?:[.,]\d+)?%\s+.*(?:/s|\d+:\d+)", line))
@@ -215,14 +300,93 @@ class OperationProgressWindow(Gtk.Window):
             self._status_label.set_text(status[:180])
             self._fire_progress()
 
+    def _consume_provider_package_event(self, line: str) -> None:
+        """Map only explicit dpkg package events; percentages never complete rows."""
+        match = re.search(r"(?:Unpacking|Setting up|Preparing to unpack)\s+(?:replacement\s+)?([A-Za-z0-9+_.:-]+)", line, re.I)
+        if not match:
+            return
+        package = match.group(1).split(":", 1)[0]
+        candidates = [key for key in self._tracked_status if key[0] == "apt" and key[1].split(":", 1)[0] == package]
+        for key in candidates:
+            state = "done" if re.search(r"Setting up", line, re.I) else "running"
+            self._tracked_status[key] = state
+            self._set_tracked_row(key, state)
+            self._write_detail(self._item_buffers[key], line)
+        self._refresh_tracked_summary()
+
+    def _consume_tracked_marker(self, line: str) -> None:
+        parts = line.split(" ", 3)
+        if parts[0] == "SOURCEDOCK_PACKAGE" and len(parts) >= 4:
+            state, source, package = parts[1:4]
+            key = (source, package)
+            if key in self._tracked_status:
+                self._tracked_status[key] = state
+                self._set_tracked_row(key, state)
+                row = self._tracked_rows.get(key)
+                if row:
+                    name = row[1].get_text()
+                    event = f"{name} [{source}] — {row[2].get_text()}"
+                    self._append_detail(event)
+                    self._write_detail(self._item_buffers[key], event)
+        elif parts[0] == "SOURCEDOCK_GROUP" and len(parts) >= 3:
+            _state, label = parts[1:3]
+            self._append_detail(line)
+            self._title_label.set_text(label)
+            for key, status in self._tracked_status.items():
+                if status == "running":
+                    self._set_tracked_row(key, "group")
+        self._refresh_tracked_summary()
+
+    def _set_tracked_row(self, key, state: str) -> None:
+        row = self._tracked_rows.get(key)
+        if not row:
+            return
+        icon, _name, label = row
+        icon_names = {
+            "pending": "content-loading-symbolic", "running": "process-working-symbolic",
+            "done": "emblem-ok-symbolic", "failed": "dialog-error-symbolic", "group": "package-x-generic-symbolic",
+        }
+        icon.set_from_icon_name(icon_names.get(state, "content-loading-symbolic"), Gtk.IconSize.BUTTON)
+        label.set_text({"pending": t(self.language, "progress_item_pending"), "running": t(self.language, "progress_item_running"),
+                        "done": t(self.language, "progress_item_done"), "failed": t(self.language, "progress_item_failed"),
+                        "group": t(self.language, "progress_item_group")}.get(state, state))
+        context = label.get_style_context()
+        for class_name in ("success-text", "error-text", "dim-label"):
+            context.remove_class(class_name)
+        context.add_class({"done": "success-text", "failed": "error-text"}.get(state, "dim-label"))
+
+    def _refresh_tracked_summary(self) -> None:
+        if self._tracked_summary is None:
+            return
+        total = len(self._tracked_status)
+        done = sum(value == "done" for value in self._tracked_status.values())
+        failed = sum(value == "failed" for value in self._tracked_status.values())
+        self._tracked_summary.set_text(
+            f"{done} / {total} — {t(self.language, 'progress_item_failed')}: {failed}"
+        )
+
+    def _select_detail(self, _list, row):
+        key = self._row_keys.get(row)
+        title = t(self.language, "progress_details")
+        if key is not None:
+            title += f" — {self._tracked_rows[key][1].get_text()} [{key[0]}]"
+        self._details_expander.set_label(title)
+        self._log_view.set_buffer(self._item_buffers.get(key, self._log_buf))
+        self._details_expander.set_expanded(True)
+
+    def _show_all_details(self, _button):
+        self._tracked_list.unselect_all()
+        self._details_expander.set_expanded(True)
+
     def _append_detail(self, line: str) -> None:
-        end = self._log_buf.get_end_iter()
-        self._log_buf.insert(end, line.rstrip() + "\n")
-        mark = self._log_buf.create_mark(None, self._log_buf.get_end_iter(), False)
-        self._log_view.scroll_mark_onscreen(mark)
-        self._log_buf.delete_mark(mark)
-        if self._log_buf.get_line_count() > 2000:
-            self._log_buf.delete(self._log_buf.get_start_iter(), self._log_buf.get_iter_at_line(500))
+        self._write_detail(self._log_buf, line)
+
+    def _write_detail(self, buffer, line):
+        buffer.insert(buffer.get_end_iter(), line.rstrip() + "\n")
+        if buffer.get_line_count() > 2000:
+            buffer.delete(buffer.get_start_iter(), buffer.get_iter_at_line(500))
+        if buffer == self._log_view.get_buffer():
+            self._log_view.scroll_to_iter(buffer.get_end_iter(), 0, False, 0, 1)
 
     def _consume_package_progress(self, line: str) -> bool:
         clean = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", line)
@@ -552,6 +716,15 @@ class OperationProgressWindow(Gtk.Window):
         self._status_label.get_style_context().remove_class("error-text")
         self._status_label.get_style_context().add_class("success-text" if success else "error-text")
         self._append_detail(message)
+        self._retry_keys = {key for key, state in self._tracked_status.items() if state == "failed"}
+        if self._retry_btn and not success and self._retry_keys:
+            self._retry_btn.show()
+        if self._tracked_status:
+            for key, state in list(self._tracked_status.items()):
+                if state in ("running", "group"):
+                    self._tracked_status[key] = "done" if success else "failed"
+                    self._set_tracked_row(key, self._tracked_status[key])
+            self._refresh_tracked_summary()
         self._fire_progress()
         self._close_btn.set_sensitive(True)
         self._close_btn.grab_focus()

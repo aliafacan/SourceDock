@@ -7,6 +7,7 @@ from pathlib import Path
 
 from sourcedock.core.process import redact_text
 from sourcedock.core.json_store import write_json
+from sourcedock.core.paths import cache_directory
 
 
 class OperationHistory:
@@ -15,7 +16,7 @@ class OperationHistory:
         if path:
             self.path = Path(path)
         else:
-            current_path = cache / "sourcedock" / "history.json"
+            current_path = cache_directory() / "history.json"
             legacy_path = cache / "voltapp" / "history.json"
             self.path = current_path if current_path.exists() or not legacy_path.exists() else legacy_path
 

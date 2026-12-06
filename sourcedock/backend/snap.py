@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import http.client
+import json
+import re
 import os
+import socket
 from pathlib import Path
 
 from sourcedock.core.models import (
@@ -54,6 +57,17 @@ class SnapProvider:
                 update_names = set()
         else:
             update_names = set()
+        refresh_dates = self._snap_change_dates(set(snaps))
+        # snapd's local API exposes the current revision's machine-readable
+        # install/refresh timestamp in one inventory request.  This avoids
+        # one store query per application and remains available even after
+        # snapd has compacted the human-readable change journal.
+        for snap_name, api_dates in self._snapd_local_dates(set(snaps)).items():
+            dates = refresh_dates.setdefault(snap_name, {})
+            if api_dates.get("refresh"):
+                dates["refresh"] = api_dates["refresh"]
+            if not dates.get("install") and api_dates.get("install"):
+                dates["install"] = api_dates["install"]
         applications: list[UnifiedApplication] = []
         for entry in self.scanner.list_entries(
             ["/var/lib/snapd/desktop/applications", os.path.expanduser("~/.local/share/applications")]
@@ -64,7 +78,9 @@ class SnapProvider:
             if not snap_name or snap_name not in snaps:
                 continue
             version = snaps[snap_name]
-            size_kib, installed_date, last_updated = self._get_snap_size_and_dates(snap_name)
+            size_kib, installed_date, last_updated = self._get_snap_size_and_dates(
+                snap_name, refresh_dates.get(snap_name, {})
+            )
             applications.append(
                 UnifiedApplication(
                     id=f"{SOURCE_SNAP}:{snap_name}:{Path(entry.path).name}",
@@ -87,7 +103,9 @@ class SnapProvider:
         for update_name in snaps:
             if update_name in snaps and not any(app.package_name == update_name for app in applications):
                 version = snaps[update_name]
-                size_kib, installed_date, last_updated = self._get_snap_size_and_dates(update_name)
+                size_kib, installed_date, last_updated = self._get_snap_size_and_dates(
+                    update_name, refresh_dates.get(update_name, {})
+                )
                 applications.append(
                     UnifiedApplication(
                         id=f"{SOURCE_SNAP}:{update_name}",
@@ -111,27 +129,47 @@ class SnapProvider:
 
         return _dedupe_applications(applications)
 
-    def _get_snap_size_and_dates(self, snap_name: str) -> tuple[int | None, str, str]:
+    def _snapd_local_dates(self, snap_names: set[str]) -> dict[str, dict[str, str]]:
+        """Read snapd's local machine-readable inventory in one request."""
+        if not snap_names:
+            return {}
+        try:
+            connection = http.client.HTTPConnection("localhost", timeout=2)
+            connection.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            connection.sock.settimeout(2)
+            connection.sock.connect("/run/snapd.socket")
+            connection.request("GET", "/v2/snaps")
+            response = connection.getresponse()
+            payload = json.loads(response.read().decode("utf-8"))
+            connection.close()
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            return {}
+        if response.status != 200 or not isinstance(payload, dict):
+            return {}
+        result = payload.get("result", [])
+        if not isinstance(result, list):
+            return {}
+        dates: dict[str, dict[str, str]] = {}
+        for item in result:
+            if not isinstance(item, dict) or item.get("name") not in snap_names:
+                continue
+            timestamp = item.get("install-date")
+            if not isinstance(timestamp, str):
+                continue
+            date = timestamp[:10]
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+                continue
+            dates[item["name"]] = {"install": date, "refresh": date}
+        return dates
+
+    def _get_snap_size_and_dates(self, snap_name: str, dates: dict[str, str] | None = None) -> tuple[int | None, str, str]:
         size_kib: int | None = None
         installed_date = ""
         last_updated = ""
 
-        # /var/snap/<snap_name> dizini ilk kurulum hakkında güçlü ipucu verir
-        var_snap_dir = f"/var/snap/{snap_name}"
-        if os.path.exists(var_snap_dir):
-            try:
-                st = os.stat(var_snap_dir)
-                installed_date = datetime.fromtimestamp(st.st_ctime).strftime("%Y-%m-%d")
-            except OSError:
-                pass
-
-        current_dir = f"/snap/{snap_name}/current"
-        if os.path.exists(current_dir):
-            try:
-                mtime = os.path.getmtime(current_dir)
-                last_updated = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d")
-            except OSError:
-                pass
+        dates = dates or {}
+        installed_date = dates.get("install", "")
+        last_updated = dates.get("refresh", "")
 
         snaps_dir = "/var/lib/snapd/snaps"
         if os.path.exists(snaps_dir):
@@ -144,24 +182,53 @@ class SnapProvider:
                 ]
                 if candidates:
                     latest = max(candidates, key=os.path.getmtime)
-                    oldest = min(candidates, key=os.path.getmtime)
                     size_kib = os.path.getsize(latest) // 1024
-                    oldest_date = datetime.fromtimestamp(os.path.getmtime(oldest)).strftime("%Y-%m-%d")
-                    latest_date = datetime.fromtimestamp(os.path.getmtime(latest)).strftime("%Y-%m-%d")
-
-                    if not installed_date or oldest_date < installed_date:
-                        installed_date = oldest_date
-                    if not last_updated:
-                        last_updated = latest_date
             except Exception:
                 pass
 
-        if not last_updated:
-            last_updated = installed_date
-        if not installed_date:
-            installed_date = last_updated
-
         return size_kib, installed_date, last_updated
+
+    def _snap_change_dates(self, snap_names: set[str]) -> dict[str, dict[str, str]]:
+        """Read snapd's local change journal once; never use store dates or inode times."""
+        if not snap_names:
+            return {}
+        result = self.runner.run(["snap", "changes", "--abs-time"], timeout=5, check=False)
+        if result.returncode != 0:
+            return {}
+        dates: dict[str, dict[str, str]] = {}
+        for line in result.stdout.splitlines():
+            # snapd's table is: id status spawn ready summary.  The summary is
+            # localized (for example ``"wordcraft" snap'ini yükle.``), so do
+            # not depend on the English words or on a particular column width.
+            date_match = re.search(r"(\d{4}-\d{2}-\d{2})", line)
+            if not date_match:
+                continue
+            names = re.findall(r"[\"']([A-Za-z0-9][A-Za-z0-9+.-]*)[\"']", line)
+            names = [name for name in names if name in snap_names]
+            if not names:
+                continue
+            lowered = line.casefold()
+            if re.search(r"kaldır|remove|uninstall|sil", lowered):
+                continue
+            if re.search(r"yükle|kur|install", lowered):
+                kind = "install"
+            elif re.search(r"güncelle|refresh|update", lowered):
+                kind = "refresh"
+            else:
+                # A change involving a named snap without an action word is
+                # not evidence for either date (connect/disconnect, etc.).
+                continue
+            for name in names:
+                current = dates.setdefault(name, {})
+                if kind == "install":
+                    old = current.get(kind)
+                    if old is None or date_match.group(1) < old:
+                        current[kind] = date_match.group(1)
+                else:
+                    old = current.get(kind)
+                    if old is None or date_match.group(1) > old:
+                        current[kind] = date_match.group(1)
+        return dates
 
     def _snap_metadata(self) -> dict[str, str]:
         # Listing is read-only and must not hold the progressive application
