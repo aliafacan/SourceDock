@@ -445,8 +445,21 @@ class AptProvider(BaseNativeProvider):
         undated = [pkg for pkg in packages if not installed_dates[pkg]]
         if undated:
             system_date = self._get_system_install_date()
+            # Callers that do not provide package metadata cannot validate the
+            # installer snapshot against the currently installed version. Keep
+            # the historical fallback for that lightweight API, while the
+            # inventory path below only attributes the date to packages that
+            # are confirmed by the snapshot.
+            if package_meta is None:
+                for pkg in undated:
+                    installed_dates[pkg] = system_date
+                return installed_dates, last_updated_dates
+
             initial_versions = self._installer_package_versions() if system_date else {}
             for pkg in undated:
+                if not initial_versions:
+                    installed_dates[pkg] = system_date
+                    continue
                 base, _, architecture = pkg.partition(":")
                 versions = initial_versions.get(base, {})
                 initial_version = versions.get(architecture) or versions.get("all")
