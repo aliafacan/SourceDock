@@ -22,8 +22,10 @@ O SourceDock reúne a busca, instalação, atualização e remoção de aplicati
 - **Colunas persistentes:** As larguras de Aplicativos instalados são salvas independentemente do idioma e valores truncados aparecem completos ao passar o mouse.
 - **Datas Snap confiáveis e limpeza de atalhos:** Eventos locais do snapd fornecem as datas e atalhos de usuário inválidos são revisados após a remoção.
 
-![Atualizações em lote — tema claro](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-light.png)
-![Atualizações em lote — tema escuro](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-dark.png)
+![Atualizações em lote — execução bem-sucedida, tema claro](docs/screenshots/v2.1.0/bulk-update-progress-success-light.png)
+![Atualizações em lote — execução bem-sucedida, tema escuro](docs/screenshots/v2.1.0/bulk-update-progress-success-dark.png)
+![Atualizações em lote — falha parcial, tema claro](docs/screenshots/v2.1.0/bulk-update-progress-failure-light.png)
+![Atualizações em lote — falha parcial, tema escuro](docs/screenshots/v2.1.0/bulk-update-progress-failure-dark.png)
 
 ### Anteriormente em 2.0.0
 

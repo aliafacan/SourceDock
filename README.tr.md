@@ -26,8 +26,10 @@ SourceDock; Python ve GTK 3 ile geliştirilmiş modern, modüler ve dağıtımda
 - **Kalıcı ve okunabilir sütunlar:** Yüklü Uygulamalar sütun genişlikleri dil bağımsız saklanır; kırpılmış değerler fareyle üzerine gelince tam gösterilir.
 - **Güvenilir Snap tarihleri ve kısayol temizliği:** Yerel snapd kayıtları kullanılır; kaldırma sonrası geçersiz kullanıcı menü girdileri incelenir.
 
-![Toplu güncelleme ilerlemesi — açık tema](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-light.png)
-![Toplu güncelleme ilerlemesi — koyu tema](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-dark.png)
+![Toplu güncelleme — başarılı akış, açık tema](docs/screenshots/v2.1.0/bulk-update-progress-success-light.png)
+![Toplu güncelleme — başarılı akış, koyu tema](docs/screenshots/v2.1.0/bulk-update-progress-success-dark.png)
+![Toplu güncelleme — kısmi hata, açık tema](docs/screenshots/v2.1.0/bulk-update-progress-failure-light.png)
+![Toplu güncelleme — kısmi hata, koyu tema](docs/screenshots/v2.1.0/bulk-update-progress-failure-dark.png)
 
 ### Önceki 2.0.0 sürümünden
 

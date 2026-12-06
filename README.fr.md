@@ -22,8 +22,10 @@ SourceDock réunit la recherche, l’installation, la mise à jour et la suppres
 - **Colonnes persistantes :** Les largeurs des applications installées sont conservées indépendamment de la langue et les valeurs tronquées apparaissent au survol.
 - **Dates Snap fiables et nettoyage des raccourcis :** Les événements locaux de snapd fournissent les dates et les lanceurs utilisateur invalides sont vérifiés après la suppression.
 
-![Mises à jour groupées — thème clair](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-light.png)
-![Mises à jour groupées — thème sombre](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-dark.png)
+![Mises à jour groupées — réussite, thème clair](docs/screenshots/v2.1.0/bulk-update-progress-success-light.png)
+![Mises à jour groupées — réussite, thème sombre](docs/screenshots/v2.1.0/bulk-update-progress-success-dark.png)
+![Mises à jour groupées — échec partiel, thème clair](docs/screenshots/v2.1.0/bulk-update-progress-failure-light.png)
+![Mises à jour groupées — échec partiel, thème sombre](docs/screenshots/v2.1.0/bulk-update-progress-failure-dark.png)
 
 ### Précédemment dans 2.0.0
 

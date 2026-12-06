@@ -23,7 +23,8 @@ from sourcedock.ui.components.progress import OperationProgressWindow
 
 ROOT = Path(__file__).resolve().parents[1]
 DEMO_THEME = os.environ.get("SOURCEDOCK_DEMO_THEME", "dark")
-OUTPUT = ROOT / "docs" / "screenshots" / "v2.1.0" / f"bulk-update-progress-20-demo-{DEMO_THEME}.png"
+DEMO_STATE = os.environ.get("SOURCEDOCK_DEMO_STATE", "success")
+OUTPUT = ROOT / "docs" / "screenshots" / "v2.1.0" / f"bulk-update-progress-{DEMO_STATE}-{DEMO_THEME}.png"
 
 
 def settle(milliseconds: int = 250) -> None:
@@ -60,58 +61,70 @@ def main() -> None:
         UnifiedApplication("apt:code", "Visual Studio Code", SOURCE_APT, "1.96", package_name="code", update_note="1.97"),
         UnifiedApplication("flatpak:org.kde.krita", "Krita", SOURCE_FLATPAK, "5.2.6", package_name="org.kde.krita", update_note="5.2.7"),
     ]
-    for index in range(12, 24):
-        apps.append(
-            UnifiedApplication(
-                f"apt:demo-{index}",
-                f"Demo Uygulaması {index}",
-                SOURCE_APT,
-                f"{index}.4.0",
-                package_name=f"demo-{index}",
-                update_note=f"{index}.4.1",
-            )
-        )
+    apps.extend([
+        UnifiedApplication("apt:inkscape", "Inkscape", SOURCE_APT, "1.4.1", package_name="inkscape", update_note="1.4.2"),
+        UnifiedApplication("apt:audacity", "Audacity", SOURCE_APT, "3.6.4", package_name="audacity", update_note="3.7.0"),
+        UnifiedApplication("snap:deckcraft", "DeckCraft", SOURCE_SNAP, "0.20.0", package_name="deckcraft", update_note="0.20.1"),
+        UnifiedApplication("apt:libreoffice", "LibreOffice", SOURCE_APT, "25.2.3", package_name="libreoffice", update_note="25.2.4"),
+    ])
+    # The two documented states mirror the real synthetic demo flow: a live
+    # run with no errors and a completed run with one actionable failure.
+    if DEMO_STATE not in {"success", "failure"}:
+        raise SystemExit("SOURCEDOCK_DEMO_STATE must be success or failure")
     window = OperationProgressWindow(
         "Toplu güncelleme",
-        "20 uygulama güncelleniyor",
+        f"{len(apps)} uygulama güncelleniyor",
         parent,
         language="tr",
         tracked_applications=apps,
     )
-    window.set_default_size(720, 620)
-    window.resize(720, 620)
-    window.append_log("SOURCEDOCK_PACKAGE done apt firefox")
-    window.append_log("SOURCEDOCK_PACKAGE done flatpak org.gnome.Builder")
-    window.append_log("SOURCEDOCK_PACKAGE done snap spotify")
-    window.append_log("SOURCEDOCK_PACKAGE done apt vlc")
-    window.append_log("SOURCEDOCK_PACKAGE running flatpak org.gimp.GIMP")
-    window.append_log("SOURCEDOCK_PACKAGE failed snap wordcraft")
+    # Keep the dialog large enough to show the fixed summary, a useful slice
+    # of the scrollable list, details, and actions without growing with all 20
+    # rows.  This mirrors the production window at a narrow desktop size.
+    window.set_default_size(640, 820)
+    window.resize(640, 820)
+    if DEMO_STATE == "success":
+        for source, package in (
+            ("apt", "firefox"), ("flatpak", "org.gnome.Builder"), ("snap", "spotify"),
+            ("apt", "vlc"), ("flatpak", "org.gimp.GIMP"), ("snap", "wordcraft"),
+            ("apt", "code"), ("flatpak", "org.kde.krita"), ("apt", "inkscape"),
+        ):
+            window.append_log(f"SOURCEDOCK_PACKAGE done {source} {package}")
+        window.append_log("SOURCEDOCK_PACKAGE running apt audacity")
+    else:
+        for source, package in (
+            ("apt", "firefox"), ("flatpak", "org.gnome.Builder"), ("snap", "spotify"),
+            ("apt", "vlc"), ("flatpak", "org.gimp.GIMP"), ("snap", "wordcraft"),
+            ("apt", "code"), ("flatpak", "org.kde.krita"), ("apt", "inkscape"),
+            ("apt", "audacity"), ("apt", "libreoffice"),
+        ):
+            window.append_log(f"SOURCEDOCK_PACKAGE done {source} {package}")
+        window.append_log("SOURCEDOCK_PACKAGE failed snap deckcraft")
+        window.append_log("Örnek hata: DeckCraft için kaynak yanıt vermedi.")
+        window.finish(False, "Örnek hata: DeckCraft için kaynak yanıt vermedi.")
     window.append_log("SOURCEDOCK_PHASE running apt")
     window.show_all()
-    child = window.get_child()
-    window.remove(child)
-    window.destroy()
-    tracked_scroll = window._tracked_list.get_parent().get_parent()
-    tracked_scroll.set_max_content_height(280)
-    tracked_scroll.set_min_content_height(150)
-    offscreen = Gtk.OffscreenWindow()
-    offscreen.set_default_size(720, 620)
-    offscreen.set_size_request(720, 620)
-    offscreen.add(child)
-    offscreen.show_all()
     settle(500)
-    adjustment = tracked_scroll.get_vadjustment()
+    adjustment = window._tracked_list.get_parent().get_vadjustment()
     print(
-        f"20 rows: window=720x620, scroll_upper={adjustment.get_upper():.0f}, "
+        f"{len(apps)} rows: window=640x820, scroll_upper={adjustment.get_upper():.0f}, "
         f"page_size={adjustment.get_page_size():.0f}"
     )
-    pixbuf = offscreen.get_pixbuf()
+    # Capture the real GTK window surface.  OffscreenWindow does not apply
+    # the window's theme background consistently and produced black bands in
+    # the release screenshots.
+    gdk_window = window.get_window()
+    if gdk_window is None:
+        raise SystemExit("Could not access progress window surface")
+    width = window.get_allocated_width()
+    height = window.get_allocated_height()
+    pixbuf = Gdk.pixbuf_get_from_window(gdk_window, 0, 0, width, height)
     if pixbuf is None:
         raise SystemExit("Could not capture progress window")
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     pixbuf.savev(str(OUTPUT), "png", [], [])
     print(OUTPUT)
-    offscreen.destroy()
+    window.destroy()
     parent.destroy()
 
 

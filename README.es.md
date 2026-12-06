@@ -22,8 +22,10 @@ SourceDock reúne la búsqueda, instalación, actualización y eliminación de a
 - **Columnas persistentes:** Las anchuras de Aplicaciones instaladas se guardan de forma independiente del idioma y los valores truncados aparecen completos al pasar el cursor.
 - **Fechas Snap fiables y limpieza de accesos:** Se usan eventos locales de snapd y se revisan los lanzadores de usuario inválidos después de desinstalar.
 
-![Actualizaciones masivas — tema claro](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-light.png)
-![Actualizaciones masivas — tema oscuro](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-dark.png)
+![Actualizaciones masivas — ejecución correcta, tema claro](docs/screenshots/v2.1.0/bulk-update-progress-success-light.png)
+![Actualizaciones masivas — ejecución correcta, tema oscuro](docs/screenshots/v2.1.0/bulk-update-progress-success-dark.png)
+![Actualizaciones masivas — error parcial, tema claro](docs/screenshots/v2.1.0/bulk-update-progress-failure-light.png)
+![Actualizaciones masivas — error parcial, tema oscuro](docs/screenshots/v2.1.0/bulk-update-progress-failure-dark.png)
 
 ### Anteriormente en 2.0.0
 

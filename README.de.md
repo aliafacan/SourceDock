@@ -22,8 +22,10 @@ SourceDock verwaltet Anwendungen und Pakete aus APT, Flatpak, Snap und lokalen P
 - **Dauerhafte Tabellenspalten:** Breiten der installierten Anwendungen bleiben sprachunabhängig erhalten; gekürzte Werte werden beim Überfahren vollständig angezeigt.
 - **Zuverlässige Snap-Daten und Verknüpfungsprüfung:** Lokale snapd-Ereignisse liefern die Datumswerte, ungültige Benutzer-Starter werden nach der Entfernung überprüft.
 
-![Sammelaktualisierungen — helles Thema](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-light.png)
-![Sammelaktualisierungen — dunkles Thema](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-dark.png)
+![Sammelaktualisierungen — erfolgreicher Lauf, helles Thema](docs/screenshots/v2.1.0/bulk-update-progress-success-light.png)
+![Sammelaktualisierungen — erfolgreicher Lauf, dunkles Thema](docs/screenshots/v2.1.0/bulk-update-progress-success-dark.png)
+![Sammelaktualisierungen — Teilerfolg, helles Thema](docs/screenshots/v2.1.0/bulk-update-progress-failure-light.png)
+![Sammelaktualisierungen — Teilerfolg, dunkles Thema](docs/screenshots/v2.1.0/bulk-update-progress-failure-dark.png)
 
 ### Früher in 2.0.0
 

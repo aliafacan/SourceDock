@@ -68,9 +68,11 @@ Build and install the current source with [build.sh](build.sh). It verifies the 
 ### Unified Updates Center (Dark Mode)
 ![Updates Center View](docs/screenshots/v2.0.0/updates-dark.png)
 
-### Bulk Update Progress (Light and Dark Modes)
-![Bulk update progress in light mode](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-light.png)
-![Bulk update progress in dark mode](docs/screenshots/v2.1.0/bulk-update-progress-20-demo-dark.png)
+### Bulk Update Progress (Live and Failure States)
+![Bulk update progress in light mode](docs/screenshots/v2.1.0/bulk-update-progress-success-light.png)
+![Bulk update progress in dark mode](docs/screenshots/v2.1.0/bulk-update-progress-success-dark.png)
+![Bulk update partial failure in light mode](docs/screenshots/v2.1.0/bulk-update-progress-failure-light.png)
+![Bulk update partial failure in dark mode](docs/screenshots/v2.1.0/bulk-update-progress-failure-dark.png)
 
 ### Application source switching
 
